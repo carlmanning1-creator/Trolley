@@ -21,7 +21,7 @@ export function MealReminderSetting({ profile }: { profile: ProfileRow | undefin
         role="switch"
         checked={profile.meal_reminder ?? false}
         onChange={(e) => void updateProfile(profile, { meal_reminder: e.target.checked })}
-        className="h-6 w-6 accent-[var(--brand)]"
+        className="h-6 w-6 shrink-0 accent-[var(--brand)]"
       />
     </label>
   );

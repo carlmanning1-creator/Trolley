@@ -82,8 +82,27 @@ export function openDb(userId: string): TrolleyDB {
   if (current?.userId === userId) return current.db;
   current?.db.close();
   const db = new TrolleyDB(`trolley-${userId}`);
+  // After an update, another open copy of Trolley on the old version (a forgotten Chrome tab,
+  // a frozen background window) can hold this one up. Say so, rather than look stuck.
+  db.on("blocked", () => setUpdateBlocked(true));
+  db.on("ready", () => setUpdateBlocked(false));
   current = { userId, db };
   return db;
+}
+
+let updateBlocked = false;
+const blockedListeners = new Set<() => void>();
+function setUpdateBlocked(on: boolean) {
+  if (updateBlocked === on) return;
+  updateBlocked = on;
+  blockedListeners.forEach((l) => l());
+}
+export function subscribeUpdateBlocked(listener: () => void) {
+  blockedListeners.add(listener);
+  return () => blockedListeners.delete(listener);
+}
+export function isUpdateBlocked() {
+  return updateBlocked;
 }
 
 export function db(): TrolleyDB {

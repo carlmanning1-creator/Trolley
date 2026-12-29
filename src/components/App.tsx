@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AddBar } from "@/components/AddBar";
 import { useAuth } from "@/components/AuthProvider";
 import { ComparePrices } from "@/components/ComparePrices";
@@ -24,7 +24,7 @@ import { StaplesSheet } from "@/components/StaplesSheet";
 import { StatusPill } from "@/components/StatusPill";
 import { WakeLock } from "@/components/WakeLock";
 import { APP_NAME } from "@/lib/config";
-import { db, openDb } from "@/lib/db";
+import { db, isUpdateBlocked, openDb, subscribeUpdateBlocked } from "@/lib/db";
 import {
   useActiveSessions,
   useAisles,
@@ -222,11 +222,7 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
   const groceries = lists?.find((l) => l.name.toLowerCase() === "groceries") ?? lists?.[0];
 
   if (!ready || !lists || !activeList || !groceries) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center p-6 text-center text-muted" role="status">
-        {ready ? "Getting your lists…" : "Getting your lists… (this needs signal the first time)"}
-      </div>
-    );
+    return <Loading ready={ready} />;
   }
 
   const nav: { key: string; label: string; icon: string; onClick: () => void; badge?: number; current?: boolean }[] = [
@@ -668,6 +664,37 @@ function KioskSwitch({ view, onChange }: { view: KioskView; onChange: (v: KioskV
         </button>
         <StatusPill />
       </div>
+    </div>
+  );
+}
+
+// While the phone's copy of the lists opens. If another open copy of Trolley on an older
+// version is holding up an update, or it's simply taking too long, say what to do.
+function Loading({ ready }: { ready: boolean }) {
+  const blocked = useSyncExternalStore(subscribeUpdateBlocked, isUpdateBlocked, () => false);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 15_000);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center" role="status">
+      {blocked ? (
+        <p className="max-w-sm">
+          Trolley has just updated, but another copy of it is still open on the old version. Close any other Trolley tabs or
+          windows (including in Chrome or Safari), then tap Reload.
+        </p>
+      ) : (
+        <p className="text-muted">{ready ? "Getting your lists…" : "Getting your lists… (this needs signal the first time)"}</p>
+      )}
+      {(blocked || slow) && (
+        <button type="button" onClick={() => window.location.reload()} className="min-h-12 rounded-2xl bg-brand px-6 font-semibold text-brand-contrast">
+          Reload
+        </button>
+      )}
+      {slow && !blocked && (
+        <p className="max-w-sm text-sm text-muted">Taking a while? Close any other Trolley tabs or windows, then tap Reload.</p>
+      )}
     </div>
   );
 }

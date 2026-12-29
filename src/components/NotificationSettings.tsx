@@ -57,7 +57,7 @@ export function NotificationSettings({ householdId, userId }: { householdId: str
               setError(err instanceof Error ? err.message : "Couldn't change notifications.");
             }
           }}
-          className="h-6 w-6 accent-[var(--brand)]"
+          className="h-6 w-6 shrink-0 accent-[var(--brand)]"
         />
       </label>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}

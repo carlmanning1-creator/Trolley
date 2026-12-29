@@ -285,3 +285,21 @@ test("the 3pm reminder goes once a day to whoever switched it on", async ({ requ
   await request.get("/api/meals/reminder");
   expect((await admin.from("meal_reminders_sent").select("day").eq("profile_id", carl.id)).data).toHaveLength(1);
 });
+
+test("the dinner reminder switch turns on and stays on", async ({ page }) => {
+  await admin.from("profiles").update({ meal_reminder: false }).eq("id", carl.id).throwOnError();
+  await signInThroughUi(page, carl);
+  await expect(page.getByLabel("Add an item")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const reminder = page.getByRole("switch", { name: /Dinner reminder at 3pm/ });
+  await expect(reminder).not.toBeChecked();
+  // A proper tap-sized box, not squeezed by the words beside it.
+  expect((await reminder.boundingBox())!.width).toBeGreaterThanOrEqual(20);
+  await reminder.click();
+  await expect(reminder).toBeChecked();
+  await synced(page);
+  await expect.poll(async () => (await admin.from("profiles").select("meal_reminder").eq("id", carl.id).single()).data?.meal_reminder).toBe(true);
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("switch", { name: /Dinner reminder at 3pm/ })).toBeChecked({ timeout: 20_000 });
+});
