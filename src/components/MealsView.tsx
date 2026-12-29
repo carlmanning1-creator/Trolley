@@ -625,9 +625,10 @@ function AddedBy({ person, className = "" }: { person: ProfileRow; className?: s
       className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${className}`}
       style={{ backgroundColor: person.colour }}
       title={`Added by ${person.display_name}`}
-      aria-label={`Added by ${person.display_name}`}
     >
-      {person.display_name.charAt(0).toUpperCase()}
+      <span aria-hidden>{person.display_name.charAt(0).toUpperCase()}</span>
+      {/* Inside a button only text is read out, so say it in words. */}
+      <span className="sr-only">, added by {person.display_name}</span>
     </span>
   );
 }

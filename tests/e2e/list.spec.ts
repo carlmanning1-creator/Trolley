@@ -113,12 +113,13 @@ test("changes show on the other person's phone within seconds", async ({ browser
   await expect(item(pb, "Avocados")).toBeVisible({ timeout: 5_000 });
   console.log(`Add reached the other phone in ${Date.now() - start} ms`);
 
+  // Added-by initial shows who added it (before it's ticked and folded away).
+  await expect(item(pb, "Avocados").getByTitle("Added by Alice")).toBeVisible();
+  await expect(item(pb, "Avocados").getByRole("button", { name: "Edit Avocados, added by Alice" })).toBeVisible();
+
   await item(pb, "Avocados").getByRole("checkbox").click();
   await pa.getByRole("button", { name: /In the trolley/ }).click();
   await expect(item(pa, "Avocados")).toHaveAttribute("data-checked", "true", { timeout: 5_000 });
-
-  // Added-by initial shows who added it.
-  await expect(item(pb, "Avocados").getByLabel("Added by Alice")).toBeVisible();
   await a.close();
   await b.close();
 });

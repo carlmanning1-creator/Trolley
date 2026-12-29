@@ -234,7 +234,8 @@ test("the plan shows who added a dinner, and picking someone else to cook tells 
   await signInThroughUi(page, carl);
   await openMeals(page);
   await page.getByRole("tab", { name: "fortnight" }).click();
-  await expect(dayRow(page, day).getByLabel("Added by Bec")).toBeVisible();
+  await expect(dayRow(page, day).getByTitle("Added by Bec")).toBeVisible();
+  await expect(dayRow(page, day).getByRole("button", { name: /added by Bec/ })).toBeVisible();
   await dayRow(page, day).getByRole("button").first().click();
   await expect(page.getByTestId("day-detail")).toContainText("Added by Bec");
 

@@ -111,7 +111,10 @@ export function ItemRow({
   const needed = Boolean(item.needed_soon) && !item.checked;
   const initial = addedBy?.display_name?.charAt(0).toUpperCase() ?? "?";
 
-  const label = `${item.name}${qty ? `, ${qty}` : ""}${needed ? ", needed soon" : ""}${item.checked ? ", in the trolley" : ""}`;
+  // The coloured initial sits inside a button, where screen readers don't reach it, so the
+  // button's own label says who added the item.
+  const by = addedBy ? `, added by ${addedBy.display_name}` : "";
+  const label = `${item.name}${qty ? `, ${qty}` : ""}${needed ? ", needed soon" : ""}${item.checked ? ", in the trolley" : ""}${by}`;
   const tick = (
     <span
       aria-hidden
@@ -161,7 +164,7 @@ export function ItemRow({
           type="button"
           {...(tapToTick
             ? { role: "checkbox", "aria-checked": item.checked, "aria-label": label }
-            : { "aria-label": `Edit ${item.name}` })}
+            : { "aria-label": `Edit ${item.name}${by}` })}
           data-testid="item-main"
           onPointerDown={down}
           onPointerMove={move}

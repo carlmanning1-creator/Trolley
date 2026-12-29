@@ -171,7 +171,7 @@ test("swipe right ticks, swipe left deletes with Undo, and your own items carry 
   await add(page, "Apples");
   await add(page, "Honey");
   await expect(item(page, "Apples")).toBeVisible();
-  await expect(item(page, "Apples").getByLabel(/Added by/)).toHaveCount(0);
+  await expect(item(page, "Apples").getByTitle(/Added by/)).toHaveCount(0);
 
   await swipe(page, "Apples", 140);
   await expect(item(page, "Apples")).toHaveCount(0); // gone into the folded "In the trolley"
