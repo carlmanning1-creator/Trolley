@@ -16,6 +16,7 @@ export type ProfileRow = Stamps & {
   is_admin?: boolean;
   swipe_actions?: boolean; // swipe right to tick, left to delete (on unless turned off)
   tap_to_tick?: boolean; // a tap anywhere on an item ticks it (off: only the tick circle does)
+  meal_reminder?: boolean; // a 3pm "Tonight: ..." notification (off unless switched on)
 };
 
 export type ListRow = Stamps & {
@@ -129,6 +130,42 @@ export type ItemEventRow = Stamps & {
   at: string;
 };
 
+// A meal the household cooks, with optional ingredients (meal_ingredients).
+export type MealRow = Stamps & {
+  id: string;
+  household_id: string;
+  name: string;
+  recipe_url: string | null;
+  is_favourite: boolean;
+  deleted_at: string | null;
+};
+
+export type MealIngredientRow = Stamps & {
+  id: string;
+  household_id: string;
+  meal_id: string;
+  product_id: string | null;
+  name: string;
+  quantity: number | null;
+  unit: string | null;
+  is_pantry: boolean; // usually in the cupboard: starts unticked when adding to the list
+  sort_order: number;
+  deleted_at: string | null;
+};
+
+// What's for dinner on one day. Nothing planned: kind is null.
+export type PlanKind = "meal" | "leftovers" | "eating_out" | "takeaway";
+export type MealPlanDayRow = Stamps & {
+  id: string; // "<household id>:<YYYY-MM-DD>", the same on every phone
+  household_id: string;
+  day: string; // YYYY-MM-DD
+  kind: PlanKind | null;
+  meal_id: string | null;
+  note: string | null;
+  added_item_ids: string[]; // list items added for this day's meal
+  ingredients_added_at: string | null;
+};
+
 // Tables mirrored on the device, in the order the outbox must push them
 // (a list item can only reach the server after its list, aisle and product).
 // Aisles come before lists so that by the time a list shows on a new device, new items can be sorted.
@@ -137,10 +174,13 @@ export const SYNCED_TABLES = [
   "aisles",
   "lists",
   "products",
+  "meals",
+  "meal_ingredients",
   "list_items",
   "shopping_sessions",
   "purchases",
   "item_events",
+  "meal_plan_days",
 ] as const;
 
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
@@ -159,7 +199,13 @@ export type RowFor<T extends SyncedTable> = T extends "profiles"
             ? ShoppingSessionRow
             : T extends "purchases"
               ? PurchaseRow
-              : ItemEventRow;
+              : T extends "item_events"
+                ? ItemEventRow
+                : T extends "meals"
+                  ? MealRow
+                  : T extends "meal_ingredients"
+                    ? MealIngredientRow
+                    : MealPlanDayRow;
 
 export type AnyRow =
   | ProfileRow
@@ -169,4 +215,7 @@ export type AnyRow =
   | ListItemRow
   | ShoppingSessionRow
   | PurchaseRow
-  | ItemEventRow;
+  | ItemEventRow
+  | MealRow
+  | MealIngredientRow
+  | MealPlanDayRow;

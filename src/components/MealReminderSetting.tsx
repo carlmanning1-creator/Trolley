@@ -1,0 +1,27 @@
+"use client";
+
+import { updateProfile } from "@/lib/mutations";
+import type { ProfileRow } from "@/lib/types";
+
+// The 3pm "Tonight: ..." reminder, for whoever wants it. Off unless switched on, and only sent
+// on days with a meal planned.
+export function MealReminderSetting({ profile }: { profile: ProfileRow | undefined }) {
+  if (!profile) return null;
+  return (
+    <label className="flex min-h-11 items-center justify-between gap-3">
+      <span>
+        <span className="font-medium">Dinner reminder at 3pm</span>
+        <span className="block text-sm text-muted">
+          &ldquo;Tonight: Chicken tacos&rdquo;, and how many of its ingredients are still on the list. Just for you.
+        </span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={profile.meal_reminder ?? false}
+        onChange={(e) => void updateProfile(profile, { meal_reminder: e.target.checked })}
+        className="h-6 w-6 accent-[var(--brand)]"
+      />
+    </label>
+  );
+}

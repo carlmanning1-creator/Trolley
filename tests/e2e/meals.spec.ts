@@ -1,0 +1,239 @@
+import { expect, test, type Page } from "@playwright/test";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import {
+  admin,
+  createTestHousehold,
+  createTestPerson,
+  removeTestHousehold,
+  removeTestPerson,
+  signInThroughUi,
+  type TestHousehold,
+  type TestPerson,
+} from "./helpers";
+
+let house: TestHousehold;
+let carl: TestPerson;
+
+test.beforeAll(async () => {
+  house = await createTestHousehold();
+  carl = await createTestPerson("Carl", house.id);
+});
+test.afterAll(async () => {
+  await removeTestPerson(carl);
+  await removeTestHousehold(house);
+});
+
+test.describe.configure({ mode: "serial" });
+test.use({ timezoneId: "Australia/Sydney" });
+
+// The phone's "today", in Sydney like the family's phones.
+function sydneyDay(offset = 0): string {
+  const d = new Date(Date.now() + offset * 86_400_000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(d);
+}
+const today = sydneyDay();
+const planId = (day: string) => `${house.id}:${day}`;
+
+async function synced(page: Page) {
+  await expect(page.getByTestId("sync-status")).toHaveText("Synced", { timeout: 20_000 });
+}
+async function openMeals(page: Page) {
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Meals" }).click();
+  await expect(page.getByRole("heading", { name: "Meals", level: 2 })).toBeVisible();
+}
+const dayRow = (page: Page, day: string) => page.locator(`[data-testid="plan-days"] li[data-day="${day}"]`);
+async function planRow(day: string) {
+  return (await admin.from("meal_plan_days").select("*").eq("id", planId(day)).maybeSingle()).data;
+}
+
+test("plan a new meal, give it ingredients, then add them to Groceries after a check", async ({ page }) => {
+  await signInThroughUi(page, carl);
+  await openMeals(page);
+  await page.getByRole("tab", { name: "week" }).click();
+
+  // Nothing planned yet: today stands out.
+  await expect(dayRow(page, today)).toHaveAttribute("data-empty", "true");
+  await expect(dayRow(page, today)).toContainText("Nothing planned");
+
+  await dayRow(page, today).getByRole("button").click();
+  await expect(page.getByRole("heading", { name: "Dinner, Today" })).toBeVisible();
+  await page.getByRole("button", { name: "+ New meal" }).click();
+  await page.getByLabel("Name of the meal").fill("chicken tacos");
+  await page.getByRole("button", { name: "Add meal" }).click();
+  await expect(dayRow(page, today)).toContainText("Chicken tacos");
+  await expect(dayRow(page, today)).toHaveAttribute("data-empty", "false");
+
+  // No ingredients yet: the notice offers to add some.
+  await page.getByRole("button", { name: "Add ingredients", exact: true }).click();
+  for (const thing of ["Chicken thighs", "Taco shells", "Taco spice mix"]) {
+    await page.getByLabel("Add an ingredient").fill(thing);
+    await page.getByLabel("Add an ingredient").press("Enter");
+    await expect(page.getByTestId("ingredient-row").filter({ hasText: thing })).toBeVisible();
+  }
+  await page.getByTestId("ingredient-row").filter({ hasText: "Taco spice mix" }).getByRole("button", { name: "Pantry" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  await page.getByRole("button", { name: "Add ingredients to Groceries" }).click();
+  await expect(page.getByRole("heading", { name: "Which days need ingredients?" })).toBeVisible();
+  await page.screenshot({ path: `test-results/meals-choose-days-${test.info().project.name}.png` });
+  await page.getByRole("button", { name: /Next: check 1 meal's ingredients/ }).click();
+  await expect(page.getByRole("heading", { name: "Check the ingredients" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Taco spice mix/ })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: /Chicken thighs/ })).toBeChecked();
+  await page.screenshot({ path: `test-results/meals-review-${test.info().project.name}.png` });
+  await page.getByRole("button", { name: "Add 2 items to Groceries" }).click();
+  await expect(page.getByText("Added 2 items to Groceries")).toBeVisible();
+  await expect(dayRow(page, today)).toContainText("On the list");
+
+  // On the list, saying what they're for.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Lists" }).click();
+  const thighs = page.locator('[data-testid="list-item"][data-name="Chicken thighs"]');
+  await expect(thighs).toBeVisible();
+  await expect(thighs).toContainText("For Chicken tacos");
+  await expect(page.locator('[data-testid="list-item"][data-name="Taco spice mix"]')).toHaveCount(0);
+
+  await synced(page);
+  await expect.poll(async () => (await planRow(today))?.added_item_ids?.length, { timeout: 20_000 }).toBe(2);
+  const meals = (await admin.from("meals").select("name").eq("household_id", house.id)).data;
+  expect(meals).toEqual([{ name: "Chicken tacos" }]);
+});
+
+test("the same meal typed another way is caught, and the library finds it", async ({ page }) => {
+  await signInThroughUi(page, carl);
+  await openMeals(page);
+  await page.getByRole("button", { name: "Our meals" }).click();
+  await page.getByRole("button", { name: "+ New meal" }).click();
+  await page.getByLabel("Name of the meal").fill("chiken taco");
+  await page.getByRole("button", { name: "Add meal" }).click();
+  await expect(page.getByText("Looks like one you already have:")).toBeVisible();
+  await page.getByRole("button", { name: "Use Chicken tacos" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Chicken tacos");
+  await page.getByRole("button", { name: "Done" }).click();
+
+  // Back in the library, still with just the one meal.
+  await expect(page.getByRole("heading", { name: "Our meals (1)" })).toBeVisible();
+  await page.getByPlaceholder("Search").fill("TACO");
+  await expect(page.getByTestId("meal-row")).toHaveCount(1);
+  await expect(page.getByTestId("meal-row")).toContainText("3 ingredients");
+  await page.keyboard.press("Escape");
+
+  await synced(page);
+  expect((await admin.from("meals").select("id").eq("household_id", house.id)).data).toHaveLength(1);
+});
+
+test("swapping a meal offers to take its unbought ingredients off the list", async ({ page }) => {
+  await signInThroughUi(page, carl);
+  await openMeals(page);
+  await page.getByRole("tab", { name: "week" }).click();
+  await dayRow(page, today).getByRole("button").click();
+  await expect(page.getByTestId("day-detail")).toContainText("Chicken tacos");
+  await page.screenshot({ path: `test-results/meals-day-${test.info().project.name}.png` });
+  await page.getByRole("button", { name: "Swap" }).click();
+  await page.getByRole("button", { name: "Eating out" }).click();
+
+  await expect(page.getByRole("heading", { name: "Take Chicken tacos's ingredients off?" })).toBeVisible();
+  await page.getByRole("button", { name: "Take them off the list" }).click();
+  await expect(page.getByText("Took 2 off the list")).toBeVisible();
+  await expect(dayRow(page, today)).toContainText("Eating out");
+
+  await synced(page);
+  await expect
+    .poll(async () =>
+      (await admin.from("list_items").select("deleted_at").eq("household_id", house.id).in("name", ["Chicken thighs", "Taco shells"])).data?.every(
+        (r) => r.deleted_at,
+      ),
+    )
+    .toBe(true);
+  expect((await planRow(today))?.added_item_ids).toEqual([]);
+});
+
+test("picking a meal with ingredients asks whether to add them now; Not now leaves them for later", async ({ page }) => {
+  const tomorrow = sydneyDay(1);
+  await signInThroughUi(page, carl);
+  await openMeals(page);
+  const target = tomorrow; // the fortnight view always shows tomorrow
+  await page.getByRole("tab", { name: "fortnight" }).click();
+  await dayRow(page, target).getByRole("button").click();
+  await page.getByRole("button", { name: /Chicken tacos/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Add Chicken tacos's ingredients now?" })).toBeVisible();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(page.getByRole("heading", { name: "Add Chicken tacos's ingredients now?" })).toHaveCount(0);
+
+  // Later, the day picker has it ready to tick.
+  await page.getByRole("button", { name: "Add ingredients to Groceries" }).click();
+  await expect(page.getByRole("checkbox").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Next: check 1 meal's ingredients/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await synced(page);
+  await expect.poll(async () => (await planRow(target))?.meal_id).toBeTruthy();
+  expect((await planRow(target))?.ingredients_added_at).toBeNull();
+});
+
+test("each day can carry a note", async ({ page }) => {
+  await signInThroughUi(page, carl);
+  await openMeals(page);
+  await page.getByRole("tab", { name: "day" }).click();
+  const note = page.getByLabel("Note for the day (optional)");
+  await note.fill("Grace not home");
+  await note.press("Enter");
+  await page.getByRole("tab", { name: "week" }).click();
+  await expect(dayRow(page, today)).toContainText("Note: Grace not home");
+  await synced(page);
+  await expect.poll(async () => (await planRow(today))?.note).toBe("Grace not home");
+});
+
+test("the kitchen screen switches to meals, or shows both side by side", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await signInThroughUi(page, carl);
+  await expect(page.getByLabel("Add an item")).toBeVisible({ timeout: 20_000 });
+  await page.goto("/kiosk");
+  await page.getByRole("tab", { name: "Meals" }).click();
+  await expect(page.getByRole("button", { name: /^Tonight/ })).toBeVisible();
+  await page.screenshot({ path: "test-results/kiosk-meals.png" });
+  await expect(page.getByLabel("Add an item")).toHaveCount(0);
+  await page.getByRole("button", { name: "Split view" }).click();
+  await expect(page.getByLabel("Add an item")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Tonight/ })).toBeVisible();
+  await page.screenshot({ path: "test-results/kiosk-split.png" });
+  // Remembered on this screen.
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Split view" })).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Split view" }).click();
+  await expect(page.getByRole("tab", { name: "Groceries" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("the 3pm reminder goes once a day to whoever switched it on", async ({ request }) => {
+  const hour = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  // Dinner tonight, by the server's Sydney date.
+  const meal = { id: crypto.randomUUID() };
+  await admin.from("meals").insert({ id: meal.id, household_id: house.id, name: "Reminder roast" }).throwOnError();
+  await admin
+    .from("meal_plan_days")
+    .upsert({ id: planId(today), household_id: house.id, day: today, kind: "meal", meal_id: meal.id, ingredients_added_at: null, added_item_ids: [] })
+    .throwOnError();
+  await admin.from("profiles").update({ meal_reminder: true }).eq("id", carl.id).throwOnError();
+  const { publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-65);
+  await admin
+    .from("push_subscriptions")
+    .insert({
+      profile_id: carl.id,
+      household_id: house.id,
+      endpoint: `https://httpbin.org/status/201?${randomBytes(4).toString("hex")}`,
+      keys: { p256dh: Buffer.from(raw).toString("base64url"), auth: randomBytes(16).toString("base64url") },
+    })
+    .throwOnError();
+
+  const first = await (await request.get("/api/meals/reminder")).json();
+  if (hour < 15 || hour > 17) {
+    // Outside the afternoon nothing goes, whoever calls.
+    expect(first).toEqual({ sent: 0, skipped: "not the afternoon" });
+    return;
+  }
+  expect(first.sent).toBeGreaterThanOrEqual(1);
+  const sentRows = (await admin.from("meal_reminders_sent").select("day").eq("profile_id", carl.id)).data;
+  expect(sentRows).toEqual([{ day: today }]);
+  // Calling again the same day sends nothing more to Carl.
+  await request.get("/api/meals/reminder");
+  expect((await admin.from("meal_reminders_sent").select("day").eq("profile_id", carl.id)).data).toHaveLength(1);
+});

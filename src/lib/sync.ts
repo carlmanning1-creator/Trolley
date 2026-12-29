@@ -241,6 +241,7 @@ export async function flush(): Promise<void> {
                 colour: p.colour,
                 swipe_actions: p.swipe_actions ?? true,
                 tap_to_tick: p.tap_to_tick ?? false,
+                meal_reminder: p.meal_reminder ?? false,
                 updated_at: p.updated_at,
               })
               .eq("id", p.id)

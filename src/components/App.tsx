@@ -11,6 +11,8 @@ import { ItemSheet } from "@/components/ItemSheet";
 import { LastBought } from "@/components/LastBought";
 import { ListView } from "@/components/ListView";
 import { ListsSheet } from "@/components/ListsSheet";
+import { MealReminderSetting } from "@/components/MealReminderSetting";
+import { MealsView } from "@/components/MealsView";
 import { Settings } from "@/components/Settings";
 import { NotificationSettings } from "@/components/NotificationSettings";
 import { PictureEditor } from "@/components/PictureEditor";
@@ -48,6 +50,18 @@ import { startSync, stopSync } from "@/lib/sync";
 import type { AisleRow, ListItemRow, ProductRow } from "@/lib/types";
 
 const ACTIVE_LIST_KEY = "trolley-active-list";
+const KIOSK_VIEW_KEY = "trolley-kiosk-view";
+
+// What the kitchen screen shows: the Groceries list, the meal plan, or both side by side.
+type KioskView = "list" | "meals" | "split";
+function readKioskView(): KioskView {
+  try {
+    const v = localStorage.getItem(KIOSK_VIEW_KEY);
+    return v === "meals" || v === "split" ? v : "list";
+  } catch {
+    return "list";
+  }
+}
 
 function readActiveList(): string | null {
   try {
@@ -91,6 +105,20 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
   const [editing, setEditing] = useState<ListItemRow | null>(null);
   const [dupIds, setDupIds] = useState<string[] | null>(null);
   const kiosk = mode === "kiosk";
+  // Phone: the list or the meal planner (Meals in the bottom bar). Kitchen screen: see KioskView.
+  const [phoneView, setPhoneView] = useState<"list" | "meals">("list");
+  const [kioskView, setKioskViewState] = useState<KioskView>(readKioskView);
+  const setKioskView = (v: KioskView) => {
+    setKioskViewState(v);
+    try {
+      localStorage.setItem(KIOSK_VIEW_KEY, v);
+    } catch {
+      // not remembered: fine
+    }
+  };
+  const showList = kiosk ? kioskView !== "meals" : phoneView === "list";
+  const showMeals = kiosk ? kioskView !== "list" : phoneView === "meals";
+  const split = kiosk && kioskView === "split";
 
   const activeList = useMemo(() => {
     if (!lists || lists.length === 0) return null;
@@ -190,7 +218,10 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
 
   // The first time on a device, wait for the first full download so nothing gets added twice.
   // After that the app opens straight from the device, signal or not.
-  if (!ready || !lists || !activeList) {
+  // Ingredients from the meal planner go on Groceries.
+  const groceries = lists?.find((l) => l.name.toLowerCase() === "groceries") ?? lists?.[0];
+
+  if (!ready || !lists || !activeList || !groceries) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6 text-center text-muted" role="status">
         {ready ? "Getting your lists…" : "Getting your lists… (this needs signal the first time)"}
@@ -198,171 +229,208 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
     );
   }
 
-  const nav: { key: string; label: string; icon: string; onClick: () => void; badge?: number }[] = [
-    { key: "lists", label: "Lists", icon: "📋", onClick: () => setOverlay("lists") },
+  const nav: { key: string; label: string; icon: string; onClick: () => void; badge?: number; current?: boolean }[] = [
+    {
+      key: "lists",
+      label: "Lists",
+      icon: "📋",
+      // From the meal planner, Lists goes back to the list; on the list it opens the list picker.
+      onClick: () => (phoneView === "meals" ? setPhoneView("list") : setOverlay("lists")),
+      current: phoneView === "list",
+    },
+    { key: "meals", label: "Meals", icon: "🍽️", onClick: () => setPhoneView("meals"), current: phoneView === "meals" },
     { key: "scan", label: "Scan", icon: "📷", onClick: () => setOverlay("scan") },
     { key: "staples", label: "Staples", icon: "⭐", onClick: () => setOverlay("staples") },
     { key: "running-low", label: "Running low", icon: "⏳", onClick: () => setOverlay("running-low"), badge: dueCount },
     { key: "settings", label: "Settings", icon: "⚙️", onClick: () => setOverlay("settings") },
   ];
 
+  // The list part of the screen: running-low hint, needed-soon view or the list itself.
+  const renderList = (columns: 2 | 3) => (
+    <>
+          {!kiosk && !mySession && <NotificationNudge householdId={actor.householdId} userId={actor.userId} />}
+          {!kiosk && !mySession && !showNeeded && dueCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setOverlay("running-low")}
+              className="mb-3 flex min-h-11 w-full items-center gap-2 rounded-xl bg-surface-2 px-3 text-left text-sm font-medium"
+            >
+              <span aria-hidden>⏳</span>
+              <span className="flex-1">
+                {dueCount === 1 ? "1 thing might be running low" : `${dueCount} things might be running low`}
+              </span>
+              <span aria-hidden className="text-brand-strong">
+                See →
+              </span>
+            </button>
+          )}
+          {showNeeded ? (
+            // Everything needed soon, on every list, each in its usual order.
+            lists
+              .filter((l) => needed.some((n) => n.list_id === l.id))
+              .map((l) => (
+                <section key={l.id} aria-label={`${l.name}, needed soon`} className="mb-6">
+                  <h2 className={`mb-3 flex items-center gap-2 font-bold ${kiosk ? "text-3xl" : "text-xl"}`}>
+                    <span aria-hidden>{l.icon}</span>
+                    {l.name}
+                  </h2>
+                  <ListView
+                    actor={actor}
+                    list={l}
+                    items={needed.filter((n) => n.list_id === l.id)}
+                    aisles={aisles}
+                    products={products}
+                    profiles={profiles}
+                    large={kiosk}
+                    shopping={Boolean(mySession)}
+                    swipe={profiles.get(actor.userId)?.swipe_actions ?? true}
+                    tapToTick={profiles.get(actor.userId)?.tap_to_tick ?? false}
+                    columns={columns}
+                    onEdit={setEditing}
+                  />
+                </section>
+              ))
+          ) : (
+            <ListView
+              actor={actor}
+              list={activeList}
+              items={items}
+              aisles={storeAisles ?? aisles}
+              shopping={Boolean(mySession)}
+              swipe={profiles.get(actor.userId)?.swipe_actions ?? true}
+              tapToTick={profiles.get(actor.userId)?.tap_to_tick ?? false}
+              products={products}
+              profiles={profiles}
+              large={kiosk}
+              columns={columns}
+              highlightIds={highlightIds}
+              onDuplicates={setDupIds}
+              onEdit={setEditing}
+            />
+          )}
+    </>
+  );
+  const renderMeals = () => (
+    <MealsView actor={actor} list={groceries} products={products} aisles={aisles} onAdded={onAdded} large={kiosk} />
+  );
+
   return (
     <div className={`mx-auto flex min-h-dvh flex-col ${kiosk ? "max-w-none" : "max-w-3xl lg:max-w-6xl"}`}>
       <header className="sticky top-0 z-20 flex flex-col gap-2.5 bg-background/95 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 backdrop-blur">
-        {kiosk ? (
-          <div className="flex items-center justify-between gap-3">
-            <h1 className="flex items-center gap-2 text-4xl font-bold">
-              <span aria-hidden>{activeList.icon}</span>
-              {activeList.name}
-              <span className="sr-only">, {openCount} items to get</span>
-            </h1>
-            <StatusPill />
-          </div>
-        ) : (
-          // On a phone the list tabs are the heading: no title row, more room for the list.
-          <div className="flex items-center gap-2">
-            <h1 className="sr-only">
-              {APP_NAME}: {activeList.name}, {openCount} items to get
-            </h1>
-            <nav aria-label="Lists" className="-ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto py-0.5 pl-4">
-              {lists.map((l) => (
-                <button
-                  key={l.id}
-                  type="button"
-                  aria-current={l.id === activeList.id ? "page" : undefined}
-                  onClick={() => chooseList(l.id)}
-                  className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 font-medium ${
-                    l.id === activeList.id ? "bg-brand text-brand-contrast" : "bg-surface-2"
-                  }`}
-                >
-                  <span aria-hidden>{l.icon}</span>
-                  {l.name}
-                </button>
-              ))}
-            </nav>
+        {kiosk && <KioskSwitch view={kioskView} onChange={setKioskView} />}
+        {!kiosk && !showList && (
+          <div className="flex items-center justify-end">
+            <h1 className="sr-only">{APP_NAME}: meal planner</h1>
             <StatusPill />
           </div>
         )}
-        {kiosk ? (
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <AddBar actor={actor} listId={activeList.id} onAdded={onAdded} large />
+        {showList && (
+          <>
+          {kiosk ? (
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="flex items-center gap-2 text-4xl font-bold">
+                <span aria-hidden>{activeList.icon}</span>
+                {activeList.name}
+                <span className="sr-only">, {openCount} items to get</span>
+              </h1>
             </div>
-            <button
-              type="button"
-              onClick={() => setOverlay("scan")}
-              className="flex min-h-16 shrink-0 items-center gap-2 rounded-2xl border-2 border-brand px-6 text-2xl font-semibold text-brand-strong"
-            >
-              <span aria-hidden>📷</span> Scan
-            </button>
-          </div>
-        ) : (
-          // While shopping the list matters more than the add box, so it folds away.
-          mySession && !addOpen ? (
-            <button
-              type="button"
-              onClick={() => setAddOpenOn(mySession.id)}
-              className="min-h-11 rounded-2xl border border-border px-4 text-left font-medium text-muted"
-            >
-              + Add something
-            </button>
           ) : (
-            <AddBar actor={actor} listId={activeList.id} onAdded={onAdded} />
-          )
-        )}
-        <ShoppingBar
-          actor={actor}
-          list={activeList}
-          sessions={sessions}
-          profiles={profiles}
-          items={items}
-          large={kiosk}
-          controls={!kiosk}
-          storeOrderLearned={Boolean(storeAisles)}
-          onStarted={() => {
-            // At the shops: lead with what people need soon.
-            if (needed.length === 0) return;
-            setNeededOnly(true);
-            notify(`${needed.length} ${needed.length === 1 ? "item is" : "items are"} needed soon`);
-          }}
-          onScanReceipt={() => setOverlay("receipts")}
-        />
-        {needed.length > 0 && (
-          <button
-            type="button"
-            aria-pressed={showNeeded}
-            onClick={() => setNeededOnly((on) => !on)}
-            className={`flex min-h-11 items-center justify-center gap-2 self-start rounded-full border-2 px-4 font-semibold ${
-              showNeeded ? "border-needed bg-needed text-background" : "border-needed bg-needed-bg text-needed"
-            } ${kiosk ? "text-xl" : ""}`}
-          >
-            <span aria-hidden>⚡</span>
-            Needed soon ({needed.length})
-            {showNeeded && <span className="font-normal">· show everything</span>}
-          </button>
+            // On a phone the list tabs are the heading: no title row, more room for the list.
+            <div className="flex items-center gap-2">
+              <h1 className="sr-only">
+                {APP_NAME}: {activeList.name}, {openCount} items to get
+              </h1>
+              <nav aria-label="Lists" className="-ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto py-0.5 pl-4">
+                {lists.map((l) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    aria-current={l.id === activeList.id ? "page" : undefined}
+                    onClick={() => chooseList(l.id)}
+                    className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 font-medium ${
+                      l.id === activeList.id ? "bg-brand text-brand-contrast" : "bg-surface-2"
+                    }`}
+                  >
+                    <span aria-hidden>{l.icon}</span>
+                    {l.name}
+                  </button>
+                ))}
+              </nav>
+              <StatusPill />
+            </div>
+          )}
+          {kiosk ? (
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <AddBar actor={actor} listId={activeList.id} onAdded={onAdded} large />
+              </div>
+              <button
+                type="button"
+                onClick={() => setOverlay("scan")}
+                className="flex min-h-16 shrink-0 items-center gap-2 rounded-2xl border-2 border-brand px-6 text-2xl font-semibold text-brand-strong"
+              >
+                <span aria-hidden>📷</span> Scan
+              </button>
+            </div>
+          ) : (
+            // While shopping the list matters more than the add box, so it folds away.
+            mySession && !addOpen ? (
+              <button
+                type="button"
+                onClick={() => setAddOpenOn(mySession.id)}
+                className="min-h-11 rounded-2xl border border-border px-4 text-left font-medium text-muted"
+              >
+                + Add something
+              </button>
+            ) : (
+              <AddBar actor={actor} listId={activeList.id} onAdded={onAdded} />
+            )
+          )}
+          <ShoppingBar
+            actor={actor}
+            list={activeList}
+            sessions={sessions}
+            profiles={profiles}
+            items={items}
+            large={kiosk}
+            controls={!kiosk}
+            storeOrderLearned={Boolean(storeAisles)}
+            onStarted={() => {
+              // At the shops: lead with what people need soon.
+              if (needed.length === 0) return;
+              setNeededOnly(true);
+              notify(`${needed.length} ${needed.length === 1 ? "item is" : "items are"} needed soon`);
+            }}
+            onScanReceipt={() => setOverlay("receipts")}
+          />
+          {needed.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={showNeeded}
+              onClick={() => setNeededOnly((on) => !on)}
+              className={`flex min-h-11 items-center justify-center gap-2 self-start rounded-full border-2 px-4 font-semibold ${
+                showNeeded ? "border-needed bg-needed text-background" : "border-needed bg-needed-bg text-needed"
+              } ${kiosk ? "text-xl" : ""}`}
+            >
+              <span aria-hidden>⚡</span>
+              Needed soon ({needed.length})
+              {showNeeded && <span className="font-normal">· show everything</span>}
+            </button>
+          )}
+          </>
         )}
       </header>
 
       <main className={`flex-1 px-4 pt-2 ${kiosk ? "pb-8" : "pb-28"}`}>
-        {!kiosk && !mySession && <NotificationNudge householdId={actor.householdId} userId={actor.userId} />}
-        {!kiosk && !mySession && !showNeeded && dueCount > 0 && (
-          <button
-            type="button"
-            onClick={() => setOverlay("running-low")}
-            className="mb-3 flex min-h-11 w-full items-center gap-2 rounded-xl bg-surface-2 px-3 text-left text-sm font-medium"
-          >
-            <span aria-hidden>⏳</span>
-            <span className="flex-1">
-              {dueCount === 1 ? "1 thing might be running low" : `${dueCount} things might be running low`}
-            </span>
-            <span aria-hidden className="text-brand-strong">
-              See →
-            </span>
-          </button>
-        )}
-        {showNeeded ? (
-          // Everything needed soon, on every list, each in its usual order.
-          lists
-            .filter((l) => needed.some((n) => n.list_id === l.id))
-            .map((l) => (
-              <section key={l.id} aria-label={`${l.name}, needed soon`} className="mb-6">
-                <h2 className={`mb-3 flex items-center gap-2 font-bold ${kiosk ? "text-3xl" : "text-xl"}`}>
-                  <span aria-hidden>{l.icon}</span>
-                  {l.name}
-                </h2>
-                <ListView
-                  actor={actor}
-                  list={l}
-                  items={needed.filter((n) => n.list_id === l.id)}
-                  aisles={aisles}
-                  products={products}
-                  profiles={profiles}
-                  large={kiosk}
-                  shopping={Boolean(mySession)}
-                  swipe={profiles.get(actor.userId)?.swipe_actions ?? true}
-                  tapToTick={profiles.get(actor.userId)?.tap_to_tick ?? false}
-                  columns={kiosk ? 3 : 2}
-                  onEdit={setEditing}
-                />
-              </section>
-            ))
+        {split ? (
+          <div className="grid grid-cols-2 items-start gap-8">
+            <div className="min-w-0">{renderList(2)}</div>
+            <div className="min-w-0">{renderMeals()}</div>
+          </div>
+        ) : showMeals ? (
+          renderMeals()
         ) : (
-          <ListView
-            actor={actor}
-            list={activeList}
-            items={items}
-            aisles={storeAisles ?? aisles}
-            shopping={Boolean(mySession)}
-            swipe={profiles.get(actor.userId)?.swipe_actions ?? true}
-            tapToTick={profiles.get(actor.userId)?.tap_to_tick ?? false}
-            products={products}
-            profiles={profiles}
-            large={kiosk}
-            columns={kiosk ? 3 : 2}
-            highlightIds={highlightIds}
-            onDuplicates={setDupIds}
-            onEdit={setEditing}
-          />
+          renderList(kiosk ? 3 : 2)
         )}
       </main>
 
@@ -377,7 +445,10 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
                 <button
                   type="button"
                   onClick={n.onClick}
-                  className="flex min-h-16 w-full flex-col items-center justify-center gap-0.5 text-sm font-medium"
+                  aria-current={n.current ? "page" : undefined}
+                  className={`flex min-h-16 w-full flex-col items-center justify-center gap-0.5 text-sm ${
+                    n.current ? "font-bold text-brand-strong" : "font-medium"
+                  }`}
                 >
                   <span aria-hidden className="relative text-xl">
                     {n.icon}
@@ -490,7 +561,12 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
         profile={profiles.get(actor.userId)}
         onSignOut={() => void signOut()}
         onOpenReceipts={() => setOverlay("receipts")}
-        notifications={<NotificationSettings householdId={actor.householdId} userId={actor.userId} />}
+        notifications={
+          <>
+            <NotificationSettings householdId={actor.householdId} userId={actor.userId} />
+            <MealReminderSetting profile={profiles.get(actor.userId)} />
+          </>
+        }
       />
     </div>
   );
@@ -553,6 +629,45 @@ function NoticeBar() {
           {notice.action.label}
         </button>
       )}
+    </div>
+  );
+}
+
+// Kitchen screen: Groceries or Meals, or both side by side.
+function KioskSwitch({ view, onChange }: { view: KioskView; onChange: (v: KioskView) => void }) {
+  const tab = (v: "list" | "meals", label: string) => {
+    const on = view === v;
+    return (
+      <button
+        type="button"
+        role="tab"
+        aria-selected={on}
+        onClick={() => onChange(v)}
+        className={`min-h-14 rounded-xl px-8 text-2xl ${on ? "bg-surface font-bold shadow-sm" : "text-muted"}`}
+      >
+        {label}
+      </button>
+    );
+  };
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div role="tablist" aria-label="Show" className="flex gap-1 rounded-2xl bg-surface-2 p-1">
+        {tab("list", "Groceries")}
+        {tab("meals", "Meals")}
+      </div>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          aria-pressed={view === "split"}
+          onClick={() => onChange(view === "split" ? "list" : "split")}
+          className={`min-h-14 rounded-2xl border-2 px-6 text-xl font-semibold ${
+            view === "split" ? "border-brand bg-brand text-brand-contrast" : "border-border"
+          }`}
+        >
+          Split view
+        </button>
+        <StatusPill />
+      </div>
     </div>
   );
 }

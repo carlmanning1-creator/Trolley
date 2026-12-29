@@ -26,6 +26,9 @@ const TABLES = [
   "receipt_lines",
   "purchases",
   "item_events",
+  "meals",
+  "meal_ingredients",
+  "meal_plan_days",
 ] as const;
 
 const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -43,6 +46,8 @@ let manningItemId = "";
 let manningProductId = "";
 let manningReceiptId = "";
 const manningEventId = randomUUID();
+const manningMealId = randomUUID();
+const manningPlanDay = "2099-01-01";
 const manningObject = `${MANNING}/rls-test-${Date.now()}.png`;
 
 async function signedInClient(email: string) {
@@ -123,6 +128,15 @@ beforeAll(async () => {
     .from("purchases")
     .insert({ household_id: MANNING, product_id: manningProductId, bought_by: insiderId, bought_at: new Date().toISOString() })
     .throwOnError();
+  await admin.from("meals").insert({ id: manningMealId, household_id: MANNING, name: "RLS test meal" }).throwOnError();
+  await admin
+    .from("meal_ingredients")
+    .insert({ household_id: MANNING, meal_id: manningMealId, product_id: manningProductId, name: "RLS test product" })
+    .throwOnError();
+  await admin
+    .from("meal_plan_days")
+    .insert({ id: `${MANNING}:${manningPlanDay}`, household_id: MANNING, day: manningPlanDay, kind: "meal", meal_id: manningMealId })
+    .throwOnError();
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
     "base64",
@@ -138,6 +152,8 @@ afterAll(async () => {
   await admin.storage.from("product-images").remove([manningObject]);
   await admin.from("receipts").delete().eq("id", manningReceiptId);
   await admin.from("item_events").delete().eq("id", manningEventId);
+  await admin.from("meal_plan_days").delete().eq("id", `${MANNING}:${manningPlanDay}`);
+  await admin.from("meals").delete().eq("id", manningMealId);
   await admin.from("list_items").delete().eq("id", manningItemId);
   await admin.from("products").delete().eq("id", manningProductId);
   await admin.from("shopping_sessions").delete().eq("household_id", MANNING).eq("started_by", insiderId);
@@ -217,6 +233,49 @@ describe("row level security", () => {
     const ok = await outsider.from("profiles").update({ display_name: "Outsider" }).eq("id", outsiderId).select();
     expect(ok.error).toBeNull();
     expect(ok.data).toHaveLength(1);
+  });
+
+  it("an outsider cannot use a Manning meal or plan a Manning day", async () => {
+    const ing = await outsider.from("meal_ingredients").insert({
+      household_id: outsiderHousehold,
+      meal_id: manningMealId,
+      name: "sneaky",
+    });
+    expect(ing.error).not.toBeNull();
+    const day = await outsider.from("meal_plan_days").insert({
+      id: `${outsiderHousehold}:2099-01-02`,
+      household_id: outsiderHousehold,
+      day: "2099-01-02",
+      kind: "meal",
+      meal_id: manningMealId,
+    });
+    expect(day.error).not.toBeNull();
+    const theirs = await outsider.from("meal_plan_days").insert({
+      id: `${MANNING}:2099-01-03`,
+      household_id: MANNING,
+      day: "2099-01-03",
+      kind: "takeaway",
+    });
+    expect(theirs.error).not.toBeNull();
+    const upd = await outsider.from("meal_plan_days").update({ note: "hacked" }).eq("id", `${MANNING}:${manningPlanDay}`).select();
+    expect(upd.data ?? []).toEqual([]);
+  });
+
+  it("a plan day's id must match its household and date", async () => {
+    const { error } = await insider.from("meal_plan_days").insert({
+      id: `${MANNING}:2099-02-02`,
+      household_id: MANNING,
+      day: "2099-02-03",
+      kind: "takeaway",
+    });
+    expect(error).not.toBeNull();
+  });
+
+  it("dinner reminders sent can only be reached through the server", async () => {
+    const read = await insider.from("meal_reminders_sent").select("*");
+    expect(read.data ?? []).toEqual([]);
+    const write = await insider.from("meal_reminders_sent").insert({ profile_id: insiderId, day: "2099-01-01" });
+    expect(write.error).not.toBeNull();
   });
 
   it("problem reports can only be reached through the server", async () => {

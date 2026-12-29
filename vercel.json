@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "meal-reminder": {
+      "schedule": "0 15 * * *",
+      "timezone": "Australia/Sydney",
+      "path": "/api/meals/reminder",
+      "requestMethod": "GET"
+    }
+  }
+}

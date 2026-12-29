@@ -3,6 +3,9 @@ import type {
   AisleRow,
   ItemEventRow,
   ListItemRow,
+  MealIngredientRow,
+  MealPlanDayRow,
+  MealRow,
   ListRow,
   ProductRow,
   ProfileRow,
@@ -41,6 +44,9 @@ export class TrolleyDB extends Dexie {
   shopping_sessions!: EntityTable<ShoppingSessionRow, "id">;
   purchases!: EntityTable<PurchaseRow, "id">;
   item_events!: EntityTable<ItemEventRow, "id">;
+  meals!: EntityTable<MealRow, "id">;
+  meal_ingredients!: EntityTable<MealIngredientRow, "id">;
+  meal_plan_days!: EntityTable<MealPlanDayRow, "id">;
   outbox!: EntityTable<OutboxEntry, "seq">;
   meta!: EntityTable<MetaEntry, "key">;
   images!: EntityTable<ImageEntry, "path">;
@@ -64,6 +70,7 @@ export class TrolleyDB extends Dexie {
     this.version(3).stores({ pending_receipts: "id" });
     this.version(4).stores({ purchases: "id, product_id, list_item_id" });
     this.version(5).stores({ item_events: "id, at, list_item_id" });
+    this.version(6).stores({ meals: "id", meal_ingredients: "id, meal_id, product_id", meal_plan_days: "id, day" });
   }
 }
 

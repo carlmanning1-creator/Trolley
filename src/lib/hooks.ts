@@ -7,7 +7,19 @@ import { getServerStatus, getStatus, subscribeStatus } from "@/lib/sync";
 import { runningLow, type Suggestion } from "@/lib/runningLow";
 import { learnedAisleOrder } from "@/lib/storeOrder";
 import { isActive } from "@/lib/trips";
-import type { AisleRow, ListItemRow, ListRow, ProductRow, ProfileRow, ShoppingSessionRow, Store } from "@/lib/types";
+import { toDay } from "@/lib/mealPlan";
+import type {
+  AisleRow,
+  ListItemRow,
+  ListRow,
+  MealIngredientRow,
+  MealPlanDayRow,
+  MealRow,
+  ProductRow,
+  ProfileRow,
+  ShoppingSessionRow,
+  Store,
+} from "@/lib/types";
 
 export function useSyncStatus() {
   return useSyncExternalStore(subscribeStatus, getStatus, getServerStatus);
@@ -159,4 +171,37 @@ export function useNeededSoon(): ListItemRow[] {
     useLiveQuery(async () => (await db().list_items.toArray()).filter((i) => i.needed_soon && !i.checked && !i.deleted_at), []) ??
     []
   );
+}
+
+// ---------------------------------------------------------------------------
+// Meal planner
+// ---------------------------------------------------------------------------
+
+// Every meal, deleted ones too, so a past day still shows what was eaten.
+export function useMeals(): Map<string, MealRow> {
+  return useById(useLiveQuery(() => db().meals.toArray(), []));
+}
+
+export function useMealIngredients(): MealIngredientRow[] {
+  return useLiveQuery(async () => (await db().meal_ingredients.toArray()).filter((i) => !i.deleted_at), []) ?? [];
+}
+
+// The plan, by day ("YYYY-MM-DD").
+export function usePlanDays(): Map<string, MealPlanDayRow> {
+  const rows = useLiveQuery(() => db().meal_plan_days.toArray(), []);
+  return useMemo(() => new Map((rows ?? []).map((r) => [r.day, r])), [rows]);
+}
+
+// Every list item, by id, for working out what a day's meal still has on the list.
+export function useAllItems(): Map<string, ListItemRow> {
+  return useById(useLiveQuery(() => db().list_items.toArray(), []));
+}
+
+// Today's date, moving on at midnight.
+export function useToday(): string {
+  const minute = useMinute();
+  return useMemo(() => {
+    void minute;
+    return toDay(new Date());
+  }, [minute]);
 }
