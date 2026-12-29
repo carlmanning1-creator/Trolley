@@ -311,7 +311,7 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
     </>
   );
   const renderMeals = () => (
-    <MealsView actor={actor} list={groceries} products={products} aisles={aisles} onAdded={onAdded} large={kiosk} />
+    <MealsView actor={actor} list={groceries} profiles={profiles} products={products} aisles={aisles} onAdded={onAdded} large={kiosk} />
   );
 
   return (

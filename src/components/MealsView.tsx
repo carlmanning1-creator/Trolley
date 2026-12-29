@@ -25,10 +25,10 @@ import {
   weekStart,
   weekday,
 } from "@/lib/mealPlan";
-import { moveDinner, setDayNote, setPlan, takeOffList } from "@/lib/meals";
+import { moveDinner, setCook, setDayNote, setPlan, takeOffList } from "@/lib/meals";
 import { restoreItems, type Actor, type AddResult } from "@/lib/mutations";
 import { notify } from "@/lib/notices";
-import type { AisleRow, ListItemRow, ListRow, MealPlanDayRow, MealRow, ProductRow } from "@/lib/types";
+import type { AisleRow, ListItemRow, ListRow, MealPlanDayRow, MealRow, ProductRow, ProfileRow } from "@/lib/types";
 
 type Range = "day" | "week" | "fortnight";
 const RANGE_KEY = "trolley-meal-range";
@@ -50,10 +50,12 @@ export function MealsView({
   products,
   aisles,
   onAdded,
+  profiles,
   large = false,
 }: {
   actor: Actor;
   list: ListRow; // where ingredients go: Groceries
+  profiles: Map<string, ProfileRow>;
   products: Map<string, ProductRow>;
   aisles: AisleRow[];
   onAdded: (r: AddResult) => void;
@@ -144,8 +146,13 @@ export function MealsView({
   const cell = (day: string) => {
     const plan = plans.get(day);
     const title = planTitle(plan, meals);
-    return { plan, title, empty: !title, past: day < now, isToday: day === now };
+    const cook = title && plan?.cook_id ? profiles.get(plan.cook_id) : undefined;
+    // Like the list: other people's initials show, your own don't.
+    const adder = title && plan?.added_by && plan.added_by !== actor.userId ? profiles.get(plan.added_by) : undefined;
+    return { plan, title, empty: !title, past: day < now, isToday: day === now, cook, adder };
   };
+  const cookText = (cook: ProfileRow | undefined) =>
+    cook ? (cook.id === actor.userId ? "You're cooking" : `${cook.display_name} cooking`) : null;
 
   return (
     <div className={`flex flex-col gap-4 ${large ? "text-xl" : ""}`}>
@@ -162,6 +169,7 @@ export function MealsView({
           {[now, addDays(now, 1)].map((d, i) => {
             const title = planTitle(plans.get(d), meals);
             const note = plans.get(d)?.note;
+            const cook = title ? cookText(cell(d).cook) : null;
             return (
               <button
                 key={d}
@@ -173,6 +181,7 @@ export function MealsView({
               >
                 <span className="text-xl font-semibold opacity-90">{i === 0 ? "Tonight" : "Tomorrow"}</span>
                 <span className="text-5xl leading-tight font-extrabold">{title ?? "Nothing planned"}</span>
+                {cook && <span className="text-2xl font-semibold">{cook}</span>}
                 {note && <span className="text-xl">Note: {note}</span>}
               </button>
             );
@@ -227,6 +236,7 @@ export function MealsView({
           onEditMeal={setEditingMeal}
           onAddMissing={(meal) => setReview({ days: [at], title: `Add ${meal.name}'s ingredients` })}
           titleFor={(d) => planTitle(plans.get(d), meals)}
+          profiles={profiles}
         />
       ) : (
         <ul className={range === "week" ? "flex flex-col gap-2" : "grid grid-cols-2 gap-2 lg:grid-cols-7"} data-testid="plan-days">
@@ -239,7 +249,7 @@ export function MealsView({
                 <button
                   type="button"
                   onClick={open}
-                  className={`flex w-full items-center gap-3 rounded-2xl text-left ${tone} ${
+                  className={`relative flex w-full items-center gap-3 rounded-2xl text-left ${tone} ${
                     range === "week" ? "min-h-16 px-3 py-2" : "min-h-16 flex-col items-start gap-0.5 px-3 py-2"
                   }`}
                 >
@@ -253,15 +263,19 @@ export function MealsView({
                   )}
                   <span className="min-w-0 flex-1">
                     <span className={`block truncate font-semibold ${large ? "text-2xl" : "text-lg"}`}>{c.title ?? "Nothing planned"}</span>
-                    {range === "week" && (c.plan?.note || c.isToday) && (
-                      <span className={`block truncate text-sm ${c.plan?.note ? "font-semibold text-blue-700 dark:text-blue-300" : "text-muted"}`}>
-                        {c.plan?.note ? `Note: ${c.plan.note}` : "Tonight"}
+                    {range === "week" && (c.isToday || c.cook) && (
+                      <span className="block truncate text-sm text-muted">
+                        {[c.isToday && !c.empty ? "Tonight" : null, cookText(c.cook)].filter(Boolean).join(" · ")}
                       </span>
                     )}
-                    {range === "fortnight" && c.plan?.note && (
-                      <span className="block truncate text-xs font-semibold text-blue-700 dark:text-blue-300">{c.plan.note}</span>
+                    {range === "fortnight" && c.cook && <span className="block truncate text-xs text-muted">{cookText(c.cook)}</span>}
+                    {c.plan?.note && (
+                      <span className={`block truncate font-semibold text-blue-700 dark:text-blue-300 ${range === "week" ? "text-sm" : "text-xs"}`}>
+                        {range === "week" ? `Note: ${c.plan.note}` : c.plan.note}
+                      </span>
                     )}
                   </span>
+                  {c.adder && <AddedBy person={c.adder} className={range === "week" ? "" : "absolute top-2 right-2"} />}
                   {range === "week" && c.plan?.ingredients_added_at && (
                     <span className="shrink-0 rounded-full bg-brand/15 px-2 py-0.5 text-xs font-semibold text-brand-strong">On the list</span>
                   )}
@@ -320,6 +334,7 @@ export function MealsView({
               setReview({ days: [d], title: `Add ${meal.name}'s ingredients` });
             }}
             titleFor={(d) => planTitle(plans.get(d), meals)}
+            profiles={profiles}
           />
         )}
       </Sheet>
@@ -424,6 +439,7 @@ function DayDetail({
   onEditMeal,
   onAddMissing,
   titleFor,
+  profiles,
 }: {
   day: string;
   today: string;
@@ -438,6 +454,7 @@ function DayDetail({
   onEditMeal: (mealId: string) => void;
   onAddMissing: (meal: MealRow) => void;
   titleFor: (day: string) => string | null;
+  profiles: Map<string, ProfileRow>;
 }) {
   const title = planTitle(plan, meals);
   const meal = plannedMeal(plan, meals);
@@ -472,6 +489,11 @@ function DayDetail({
         <div>
           <p className="text-sm font-semibold tracking-wide text-muted uppercase">Dinner</p>
           <p className={`text-2xl font-bold ${title ? "" : "text-warn-fg"}`}>{title ?? "Nothing planned"}</p>
+          {title && plan?.added_by && profiles.get(plan.added_by) && (
+            <p className="text-sm text-muted">
+              Added by {plan.added_by === actor.userId ? "you" : profiles.get(plan.added_by)!.display_name}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={onPick} className={title ? "min-h-11 rounded-xl border border-border px-4 font-semibold" : "min-h-11 rounded-xl bg-brand px-4 font-semibold text-brand-contrast"}>
@@ -523,6 +545,33 @@ function DayDetail({
             </select>
           </label>
         )}
+        {title && (
+          <fieldset className="flex flex-col gap-2 border-t border-border pt-3">
+            <legend className="mb-2 font-bold">Who&apos;s cooking? (optional)</legend>
+            <div className="flex flex-wrap gap-2">
+              {[undefined, ...[...profiles.values()].sort((a, b) => a.display_name.localeCompare(b.display_name))].map((p) => {
+                const on = (plan?.cook_id ?? null) === (p?.id ?? null);
+                return (
+                  <button
+                    key={p?.id ?? "nobody"}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => void setCook(actor, day, p?.id ?? null)}
+                    className={`flex min-h-11 items-center gap-2 rounded-full border px-3 font-semibold ${
+                      on ? "border-brand bg-brand text-brand-contrast" : "border-border"
+                    }`}
+                  >
+                    {p && <span aria-hidden className="h-3 w-3 rounded-full" style={{ backgroundColor: p.colour }} />}
+                    {p ? (p.id === actor.userId ? `${p.display_name} (you)` : p.display_name) : "Nobody yet"}
+                  </button>
+                );
+              })}
+            </div>
+            {plan?.cook_id && plan.cook_id !== actor.userId && (
+              <p className="text-sm text-muted">They get a notification on their phone.</p>
+            )}
+          </fieldset>
+        )}
         {meal && (
           <div className="border-t border-border pt-3">
             <p className="mb-2 font-bold">Ingredients</p>
@@ -566,5 +615,19 @@ function DayDetail({
         />
       </label>
     </div>
+  );
+}
+
+// The coloured initial of whoever put a dinner on the plan, as on list items.
+function AddedBy({ person, className = "" }: { person: ProfileRow; className?: string }) {
+  return (
+    <span
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${className}`}
+      style={{ backgroundColor: person.colour }}
+      title={`Added by ${person.display_name}`}
+      aria-label={`Added by ${person.display_name}`}
+    >
+      {person.display_name.charAt(0).toUpperCase()}
+    </span>
   );
 }

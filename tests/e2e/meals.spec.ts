@@ -13,13 +13,16 @@ import {
 
 let house: TestHousehold;
 let carl: TestPerson;
+let bec: TestPerson;
 
 test.beforeAll(async () => {
   house = await createTestHousehold();
   carl = await createTestPerson("Carl", house.id);
+  bec = await createTestPerson("Bec", house.id);
 });
 test.afterAll(async () => {
   await removeTestPerson(carl);
+  await removeTestPerson(bec);
   await removeTestHousehold(house);
 });
 
@@ -202,6 +205,55 @@ test("the kitchen screen switches to meals, or shows both side by side", async (
   await expect(page.getByRole("tab", { name: "Groceries" })).toHaveAttribute("aria-selected", "true");
 });
 
+// A push subscription the push service accepts, for checking a notification really went.
+async function phoneFor(person: TestPerson) {
+  const { publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-65);
+  await admin
+    .from("push_subscriptions")
+    .insert({
+      profile_id: person.id,
+      household_id: house.id,
+      endpoint: `https://httpbin.org/status/201?${randomBytes(4).toString("hex")}`,
+      keys: { p256dh: Buffer.from(raw).toString("base64url"), auth: randomBytes(16).toString("base64url") },
+    })
+    .throwOnError();
+}
+
+test("the plan shows who added a dinner, and picking someone else to cook tells them", async ({ page }) => {
+  const day = sydneyDay(2);
+  const meal = crypto.randomUUID();
+  await admin.from("meals").insert({ id: meal, household_id: house.id, name: "Bec's curry" }).throwOnError();
+  await admin
+    .from("meal_plan_days")
+    .upsert({ id: planId(day), household_id: house.id, day, kind: "meal", meal_id: meal, added_by: bec.id })
+    .throwOnError();
+  await admin.from("push_subscriptions").delete().eq("profile_id", bec.id);
+  await phoneFor(bec);
+
+  await signInThroughUi(page, carl);
+  await openMeals(page);
+  await page.getByRole("tab", { name: "fortnight" }).click();
+  await expect(dayRow(page, day).getByLabel("Added by Bec")).toBeVisible();
+  await dayRow(page, day).getByRole("button").first().click();
+  await expect(page.getByTestId("day-detail")).toContainText("Added by Bec");
+
+  const told = page.waitForResponse((r) => r.url().endsWith("/api/push/notify") && r.request().postDataJSON()?.event === "cook");
+  await page.getByRole("button", { name: "Bec", exact: true }).click();
+  expect(await (await told).json()).toEqual({ sent: 1 });
+  await expect(page.getByRole("button", { name: "Bec", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(dayRow(page, day)).toContainText("Bec cooking");
+
+  // Putting yourself down sends nothing; your own dinners carry no initial.
+  await dayRow(page, day).getByRole("button").first().click();
+  await page.getByRole("button", { name: "Carl (you)" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dayRow(page, day)).toContainText("You're cooking");
+  await synced(page);
+  await expect.poll(async () => (await planRow(day))?.cook_id).toBe(carl.id);
+});
+
 test("the 3pm reminder goes once a day to whoever switched it on", async ({ request }) => {
   const hour = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
   // Dinner tonight, by the server's Sydney date.
@@ -212,17 +264,11 @@ test("the 3pm reminder goes once a day to whoever switched it on", async ({ requ
     .upsert({ id: planId(today), household_id: house.id, day: today, kind: "meal", meal_id: meal.id, ingredients_added_at: null, added_item_ids: [] })
     .throwOnError();
   await admin.from("profiles").update({ meal_reminder: true }).eq("id", carl.id).throwOnError();
-  const { publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-65);
-  await admin
-    .from("push_subscriptions")
-    .insert({
-      profile_id: carl.id,
-      household_id: house.id,
-      endpoint: `https://httpbin.org/status/201?${randomBytes(4).toString("hex")}`,
-      keys: { p256dh: Buffer.from(raw).toString("base64url"), auth: randomBytes(16).toString("base64url") },
-    })
-    .throwOnError();
+  // Bec hasn't switched the reminder on, but she's cooking tonight.
+  await admin.from("meal_plan_days").update({ cook_id: bec.id }).eq("id", planId(today)).throwOnError();
+  await admin.from("push_subscriptions").delete().eq("profile_id", bec.id);
+  await phoneFor(bec);
+  await phoneFor(carl);
 
   const first = await (await request.get("/api/meals/reminder")).json();
   if (hour < 15 || hour > 17) {
@@ -230,9 +276,10 @@ test("the 3pm reminder goes once a day to whoever switched it on", async ({ requ
     expect(first).toEqual({ sent: 0, skipped: "not the afternoon" });
     return;
   }
-  expect(first.sent).toBeGreaterThanOrEqual(1);
+  expect(first.sent).toBeGreaterThanOrEqual(2);
   const sentRows = (await admin.from("meal_reminders_sent").select("day").eq("profile_id", carl.id)).data;
   expect(sentRows).toEqual([{ day: today }]);
+  expect((await admin.from("meal_reminders_sent").select("day").eq("profile_id", bec.id)).data).toEqual([{ day: today }]);
   // Calling again the same day sends nothing more to Carl.
   await request.get("/api/meals/reminder");
   expect((await admin.from("meal_reminders_sent").select("day").eq("profile_id", carl.id)).data).toHaveLength(1);

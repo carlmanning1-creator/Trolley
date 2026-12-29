@@ -164,6 +164,8 @@ export type MealPlanDayRow = Stamps & {
   note: string | null;
   added_item_ids: string[]; // list items added for this day's meal
   ingredients_added_at: string | null;
+  cook_id?: string | null; // who's cooking (optional)
+  added_by?: string | null; // who put this dinner on the plan
 };
 
 // Tables mirrored on the device, in the order the outbox must push them

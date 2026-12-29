@@ -171,6 +171,7 @@ const COLUMN_DEFAULTS: Partial<Record<SyncedTable, Record<string, unknown>>> = {
   list_items: { link: null, distinct_from: [], needed_soon: false },
   products: { image_source_url: null, rejected_sources: [], hide_running_low: false },
   shopping_sessions: { store: null },
+  meal_plan_days: { cook_id: null, added_by: null },
 };
 
 // Columns only the server writes are left out.

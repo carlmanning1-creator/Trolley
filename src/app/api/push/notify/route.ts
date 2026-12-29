@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { admin, getCaller, unauthorised } from "@/lib/server/auth";
+import { shortDay } from "@/lib/mealPlan";
 import { sendToPeople } from "@/lib/server/push";
 
 // Shopping-mode notifications, and "needed soon" when someone chooses to tell everyone. The server checks the facts itself (who is shopping, who added
@@ -8,6 +9,7 @@ const Body = z.discriminatedUnion("event", [
   z.object({ event: z.literal("shopping-started"), sessionId: z.string().uuid() }),
   z.object({ event: z.literal("item-added"), itemId: z.string().uuid() }),
   z.object({ event: z.literal("needed-soon"), itemId: z.string().uuid() }),
+  z.object({ event: z.literal("cook"), dayId: z.string().regex(/^[0-9a-f-]{36}:\d{4}-\d{2}-\d{2}$/) }),
 ]);
 
 const SESSION_MAX_HOURS = 6;
@@ -44,6 +46,28 @@ export async function POST(req: Request) {
       },
     );
     return Response.json({ sent: result.sent, removed: result.removed });
+  }
+
+  // cook: someone put another person down to cook. Goes only to that person, only if they're
+  // still the cook and it wasn't them who chose it.
+  if (parsed.data.event === "cook") {
+    const { data: plan } = await db
+      .from("meal_plan_days")
+      .select("household_id, day, kind, meal_id, cook_id")
+      .eq("id", parsed.data.dayId)
+      .maybeSingle();
+    if (!plan || plan.household_id !== caller.householdId || !plan.cook_id || plan.cook_id === caller.userId) {
+      return Response.json({ sent: 0 });
+    }
+    const meal = plan.meal_id ? (await db.from("meals").select("name").eq("id", plan.meal_id).maybeSingle()).data : null;
+    const what = plan.kind === "meal" && meal ? meal.name : "dinner";
+    const result = await sendToPeople([plan.cook_id as string], {
+      title: `You're cooking ${shortDay(plan.day as string)}`,
+      body: `${caller.displayName} put you down to cook ${what}.`,
+      tag: `cook-${parsed.data.dayId}`,
+      url: "/",
+    });
+    return Response.json({ sent: result.sent });
   }
 
   // needed-soon: sent only when someone taps "Tell everyone" after flagging an item. Goes to

@@ -46,6 +46,13 @@ export async function noticeItemAdded(itemId: string): Promise<void> {
   void sendPendingNotices();
 }
 
+// Tells someone they've been put down to cook. Keyed by day, so changing the cook again before
+// it goes only tells the latest one; the server sends to whoever is the cook at that moment.
+export async function noticeCook(dayId: string): Promise<void> {
+  await setMeta(`notify-cook:${dayId}`, `pending|${nowIso()}`);
+  void sendPendingNotices();
+}
+
 let sending = false;
 
 // Sends queued notices once the row they refer to has reached the server.
@@ -54,11 +61,13 @@ export async function sendPendingNotices(): Promise<void> {
   sending = true;
   try {
     const pending = (await db().meta.toArray()).filter(
-      (m) => m.value.startsWith("pending|") && /^notify-(start|item|flag):/.test(m.key),
+      (m) => m.value.startsWith("pending|") && /^notify-(start|item|flag|cook):/.test(m.key),
     );
     for (const m of pending) {
-      const [kind, id] = m.key.split(":");
-      const table = kind === "notify-start" ? "shopping_sessions" : "list_items";
+      // Split at the first colon only: a plan day's id has one of its own.
+      const kind = m.key.slice(0, m.key.indexOf(":"));
+      const id = m.key.slice(m.key.indexOf(":") + 1);
+      const table = kind === "notify-start" ? "shopping_sessions" : kind === "notify-cook" ? "meal_plan_days" : "list_items";
       const waiting = await db().outbox.where("[table+row_id]").equals([table, id]).count();
       if (waiting) continue; // not on the server yet; try again after the next sync
       try {
@@ -69,7 +78,9 @@ export async function sendPendingNotices(): Promise<void> {
               ? { event: "shopping-started", sessionId: id }
               : kind === "notify-flag"
                 ? { event: "needed-soon", itemId: id }
-                : { event: "item-added", itemId: id },
+                : kind === "notify-cook"
+                  ? { event: "cook", dayId: id }
+                  : { event: "item-added", itemId: id },
         });
         await db().meta.delete(m.key);
         if (kind === "notify-flag") notify(describeTold(result));

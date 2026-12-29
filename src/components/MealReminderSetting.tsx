@@ -3,8 +3,8 @@
 import { updateProfile } from "@/lib/mutations";
 import type { ProfileRow } from "@/lib/types";
 
-// The 3pm "Tonight: ..." reminder, for whoever wants it. Off unless switched on, and only sent
-// on days with a meal planned.
+// The 3pm "Tonight: ..." reminder, for whoever wants it every day. Off unless switched on; only
+// sent on days with a meal planned. Tonight's cook gets it regardless.
 export function MealReminderSetting({ profile }: { profile: ProfileRow | undefined }) {
   if (!profile) return null;
   return (
@@ -12,7 +12,8 @@ export function MealReminderSetting({ profile }: { profile: ProfileRow | undefin
       <span>
         <span className="font-medium">Dinner reminder at 3pm</span>
         <span className="block text-sm text-muted">
-          &ldquo;Tonight: Chicken tacos&rdquo;, and how many of its ingredients are still on the list. Just for you.
+          &ldquo;Tonight: Chicken tacos&rdquo;, and how many of its ingredients are still on the list. Whoever&apos;s cooking
+          gets it on their night anyway.
         </span>
       </span>
       <input

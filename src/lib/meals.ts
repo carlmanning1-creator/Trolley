@@ -14,6 +14,7 @@ import {
   type AddResult,
 } from "@/lib/mutations";
 import { parseItem } from "@/lib/parse";
+import { noticeCook } from "@/lib/shopping";
 import { patchLocal, saveLocal } from "@/lib/sync";
 import type { ListItemRow, MealIngredientRow, MealPlanDayRow, MealRow, PlanKind } from "@/lib/types";
 
@@ -115,6 +116,8 @@ function emptyDay(actor: Actor, day: string, t: string): MealPlanDayRow {
     note: null,
     added_item_ids: [],
     ingredients_added_at: null,
+    cook_id: null,
+    added_by: null,
     created_at: t,
     updated_at: t,
   };
@@ -152,9 +155,20 @@ export async function setPlan(actor: Actor, day: string, choice: PlanChoice): Pr
       meal_id: choice?.kind === "meal" ? choice.mealId : null,
       added_item_ids: [],
       ingredients_added_at: null,
+      added_by: choice ? actor.userId : null,
+      // Nothing planned means nobody cooking; a different dinner keeps the cook.
+      cook_id: choice ? (cur.cook_id ?? null) : null,
     };
   });
   return before;
+}
+
+// Who's cooking (null: nobody yet). Someone else being picked gets a notification.
+export async function setCook(actor: Actor, day: string, cookId: string | null) {
+  const { before } = await writeDay(actor, day, () => ({ cook_id: cookId }));
+  if (cookId && cookId !== actor.userId && before.cook_id !== cookId) {
+    await noticeCook(planId(actor.householdId, day));
+  }
 }
 
 export async function setDayNote(actor: Actor, day: string, note: string) {
@@ -173,6 +187,8 @@ export async function moveDinner(actor: Actor, from: string, to: string) {
     meal_id: d?.meal_id ?? null,
     added_item_ids: d?.added_item_ids ?? [],
     ingredients_added_at: d?.ingredients_added_at ?? null,
+    cook_id: d?.cook_id ?? null,
+    added_by: d?.added_by ?? null,
   });
   await writeDay(actor, to, () => dinner(a));
   await writeDay(actor, from, () => dinner(b));
