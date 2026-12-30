@@ -291,6 +291,45 @@ describe("row level security", () => {
     expect(upd.data ?? []).toEqual([]);
   });
 
+  it("merging products only works inside your own household, and moves what used them", async () => {
+    const mine = randomUUID();
+    const dupe = randomUUID();
+    await admin
+      .from("products")
+      .insert([
+        { id: mine, household_id: outsiderHousehold, name: "Mushrooms", is_staple: false },
+        { id: dupe, household_id: outsiderHousehold, name: "Mushroom", is_staple: true },
+      ])
+      .throwOnError();
+    const list = randomUUID();
+    await admin.from("lists").insert({ id: list, household_id: outsiderHousehold, name: "Test" }).throwOnError();
+    const item = randomUUID();
+    await admin
+      .from("list_items")
+      .insert({ id: item, household_id: outsiderHousehold, list_id: list, product_id: dupe, name: "Mushroom", added_by: outsiderId })
+      .throwOnError();
+
+    // Not someone else's products, either way round, and not without signing in.
+    expect((await outsider.rpc("merge_products", { keep: manningProductId, merged: [mine] })).error).not.toBeNull();
+    expect((await outsider.rpc("merge_products", { keep: mine, merged: [manningProductId] })).error).not.toBeNull();
+    const anon = createClient(url, publishable, { auth: { persistSession: false, autoRefreshToken: false } });
+    expect((await anon.rpc("merge_products", { keep: mine, merged: [dupe] })).error).not.toBeNull();
+    const manning = await admin.from("products").select("deleted_at").eq("id", manningProductId).single();
+    expect(manning.data!.deleted_at).toBeNull();
+
+    // Your own: the item follows the kept product, which becomes a staple; the other is hidden.
+    expect((await outsider.rpc("merge_products", { keep: mine, merged: [dupe] })).error).toBeNull();
+    const moved = await admin.from("list_items").select("product_id").eq("id", item).single();
+    expect(moved.data!.product_id).toBe(mine);
+    const after = await admin.from("products").select("id, is_staple, deleted_at").in("id", [mine, dupe]);
+    expect(after.data!.find((p) => p.id === mine)).toMatchObject({ is_staple: true, deleted_at: null });
+    expect(after.data!.find((p) => p.id === dupe)!.deleted_at).not.toBeNull();
+
+    await admin.from("list_items").delete().eq("id", item);
+    await admin.from("lists").delete().eq("id", list);
+    await admin.from("products").delete().in("id", [mine, dupe]);
+  });
+
   it("dinner reminders sent can only be reached through the server", async () => {
     const read = await insider.from("meal_reminders_sent").select("*");
     expect(read.data ?? []).toEqual([]);
