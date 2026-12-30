@@ -56,6 +56,20 @@ function editDistance(a: string, b: string): number {
   return prev[b.length];
 }
 
+// The same name whatever its capitals, punctuation, spacing or plurals: "Tomato", "tomatoes"
+// and "Tomatos" all give "tomato". Stricter than looksLikeSameThing (no typos, no describing
+// words), so it's safe for treating two names as one product.
+export function sameThingKey(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(singular)
+    .join(" ");
+}
+
 export function looksLikeSameThing(a: string, b: string): boolean {
   const wa = nameWords(a);
   const wb = nameWords(b);

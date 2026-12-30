@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findDuplicates, looksLikeSameThing } from "@/lib/duplicates";
+import { findDuplicates, looksLikeSameThing, sameThingKey } from "@/lib/duplicates";
 import type { ListItemRow } from "@/lib/types";
 
 describe("looksLikeSameThing", () => {
@@ -50,5 +50,17 @@ describe("findDuplicates", () => {
   it("flags two items for the same product even with different names", () => {
     const d = findDuplicates([item("1", "Vegemite", { product_id: "p" }), item("2", "Yeast spread", { product_id: "p" })]);
     expect(d.get("1")).toEqual(["1", "2"]);
+  });
+});
+
+describe("sameThingKey", () => {
+  it("ignores capitals, spacing, punctuation and plurals", () => {
+    expect(sameThingKey("Tomato")).toBe(sameThingKey("tomatoes"));
+    expect(sameThingKey("Tomatos")).toBe(sameThingKey("TOMATO"));
+    expect(sameThingKey("Spring  onions")).toBe(sameThingKey("spring onion"));
+  });
+  it("keeps different things apart", () => {
+    expect(sameThingKey("Tomato paste")).not.toBe(sameThingKey("Tomato"));
+    expect(sameThingKey("Milk")).not.toBe(sameThingKey("Full cream milk"));
   });
 });

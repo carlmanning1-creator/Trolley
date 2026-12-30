@@ -59,7 +59,8 @@ export function Sheet({
           wide ? "sm:max-w-2xl" : "sm:max-w-md"
         }`}
       >
-        <div className="mb-4 flex items-center justify-between gap-3">
+        {/* Stays at the top while the panel scrolls, so there's always a way out. */}
+        <div className="sticky -top-5 z-10 -mx-5 -mt-5 mb-4 flex items-center justify-between gap-3 bg-surface px-5 pt-5 pb-2">
           <h2 id={titleId} className="text-xl font-bold">
             {title}
           </h2>

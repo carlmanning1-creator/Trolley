@@ -2,7 +2,7 @@
 // days and weeks, the "add ingredients" check list, which list items a changed meal leaves
 // behind, and spotting a meal that's already in the library under another spelling.
 
-import { looksLikeSameThing } from "@/lib/duplicates";
+import { looksLikeSameThing, sameThingKey } from "@/lib/duplicates";
 import type { ListItemRow, MealIngredientRow, MealPlanDayRow, MealRow, PlanKind } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
@@ -174,7 +174,9 @@ export function buildReview(
       .filter((i) => i.meal_id === meal.id && !i.deleted_at)
       .sort((a, b) => a.sort_order - b.sort_order);
     for (const ing of mine) {
-      const key = ing.product_id ?? `name:${norm(ing.name)}`;
+      // One row per thing, even when two meals point at two catalogue entries for it
+      // ("Tomato" and "Tomatoes").
+      const key = sameThingKey(ing.name) || ing.product_id || `name:${norm(ing.name)}`;
       let row = rows.get(key);
       if (!row) {
         row = {
@@ -198,12 +200,16 @@ export function buildReview(
     }
   }
 
-  const onList = (r: ReviewRow) =>
+  const onList = (r: ReviewRow & { parts: MealIngredientRow[] }) =>
     openItems.some(
-      (i) => !i.checked && !i.deleted_at && ((r.productId && i.product_id === r.productId) || norm(i.name) === norm(r.name)),
+      (i) =>
+        !i.checked &&
+        !i.deleted_at &&
+        (r.parts.some((p) => p.product_id && i.product_id === p.product_id) || sameThingKey(i.name) === sameThingKey(r.name)),
     );
 
-  return [...rows.values()].map(({ pantryCount, parts, ...r }) => {
+  return [...rows.values()].map((row) => {
+    const { pantryCount, parts, ...r } = row;
     // Amounts add up when every meal gave one in the same unit; otherwise none is set.
     const sameUnit = parts.every((p) => p.quantity !== null && (p.unit ?? "") === (parts[0].unit ?? ""));
     const quantity = sameUnit ? parts.reduce((sum, p) => sum + (p.quantity ?? 0), 0) : null;
@@ -211,7 +217,7 @@ export function buildReview(
       ...r,
       quantity,
       unit: sameUnit ? parts[0].unit : null,
-      state: onList(r) ? "on" : pantryCount === parts.length ? "pantry" : "add",
+      state: onList(row) ? "on" : pantryCount === parts.length ? "pantry" : "add",
     };
   });
 }

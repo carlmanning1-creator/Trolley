@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Sheet } from "@/components/Sheet";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
+import { sameThingKey } from "@/lib/duplicates";
 import {
   KIND_LABELS,
   buildReview,
@@ -791,6 +792,16 @@ function MealEditor({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const productNames = useLiveQuery(async () => (await db().products.toArray()).filter((p) => !p.deleted_at).map((p) => p.name), []) ?? [];
   const similar = name.trim() && name.trim() !== meal.name ? findSimilarMeal(name, [...meals.values()], meal.id) : undefined;
+  // Products whose name has what's typed (names that start with it first), not already in this meal.
+  const typed = adding.trim().toLowerCase();
+  const inMeal = new Set(ingredients.map((i) => sameThingKey(i.name)));
+  const suggestions =
+    typed.length < 2
+      ? []
+      : [...new Set(productNames)]
+          .filter((n) => !inMeal.has(sameThingKey(n)) && n.toLowerCase().includes(typed))
+          .sort((a, b) => Number(!a.toLowerCase().startsWith(typed)) - Number(!b.toLowerCase().startsWith(typed)) || a.localeCompare(b))
+          .slice(0, 5);
 
   function saveName() {
     const n = name.trim();
@@ -803,11 +814,15 @@ function MealEditor({
     setLinkError(null);
     if ((meal.recipe_url ?? "") !== l) void updateMeal(meal, { recipe_url: l || null });
   }
-  async function addOne(e: FormEvent) {
+  // Clear the box before saving, so typing the next one straight away never loses it.
+  const adds = useRef(Promise.resolve());
+  function addOne(e: FormEvent) {
     e.preventDefault();
-    if (!adding.trim()) return;
-    await addIngredient(actor, meal, adding);
+    const text = adding.trim();
+    if (!text) return;
     setAdding("");
+    // One at a time, in the order typed, so each lands in its place in the list.
+    adds.current = adds.current.then(() => addIngredient(actor, meal, text)).then(() => undefined, () => undefined);
   }
 
   return (
@@ -886,19 +901,32 @@ function MealEditor({
             value={adding}
             onChange={(e) => setAdding(e.target.value)}
             placeholder="Add an ingredient, e.g. 2 avocados"
-            list="ingredient-names"
             autoComplete="off"
             className={`${input} min-w-0 flex-1`}
           />
-          <datalist id="ingredient-names">
-            {productNames.map((n) => (
-              <option key={n} value={n} />
-            ))}
-          </datalist>
           <button type="submit" className="min-h-12 shrink-0 rounded-xl bg-brand px-4 font-semibold text-brand-contrast">
             Add
           </button>
         </form>
+        {suggestions.length > 0 && (
+          // Under the box, never over it: things already in your products, one tap to add.
+          <ul aria-label="Suggestions" className="flex flex-wrap gap-2">
+            {suggestions.map((name) => (
+              <li key={name}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdding("");
+                    adds.current = adds.current.then(() => addIngredient(actor, meal, name)).then(() => undefined, () => undefined);
+                  }}
+                  className="min-h-11 rounded-full border border-border px-3 font-semibold"
+                >
+                  + {name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="text-sm text-muted">
           Pantry items start unticked when you add ingredients to the list. Ingredients come from your products, so pictures and aisles carry over.
         </p>

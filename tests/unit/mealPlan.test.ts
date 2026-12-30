@@ -135,6 +135,14 @@ describe("the ingredients check list", () => {
     expect(rows.find((r) => r.name === "Lettuce")!.state).toBe("on");
   });
 
+  it("treats Tomato and Tomatoes as one thing, even from two catalogue entries", () => {
+    const split = [ing("tacos", "Tomatoes"), { ...ing("pizza", "Tomato"), product_id: "p-other-tomato" }];
+    const rows = buildReview(days, meals, split, [item("i1", "Tomatos", { product_id: "p-third" })]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].sources.map((s) => s.mealName)).toEqual(["Chicken tacos", "Homemade pizza"]);
+    expect(rows[0].state).toBe("on");
+  });
+
   it("adds up amounts only when every meal gave one in the same unit", () => {
     const withAmounts = [
       ing("tacos", "Mince", { quantity: 500, unit: "g" }),

@@ -303,3 +303,41 @@ test("the dinner reminder switch turns on and stays on", async ({ page }) => {
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("switch", { name: /Dinner reminder at 3pm/ })).toBeChecked({ timeout: 20_000 });
 });
+
+test("ingredient suggestions sit under the box, Tomato joins Tomatoes, and a long panel can always be closed", async ({ page }) => {
+  const tomatoes = crypto.randomUUID();
+  await admin.from("products").insert({ id: tomatoes, household_id: house.id, name: "Tomatoes" }).throwOnError();
+  await signInThroughUi(page, carl);
+  await openMeals(page);
+  await page.getByRole("button", { name: "Our meals" }).click();
+  await page.getByRole("button", { name: "+ New meal" }).click();
+  await page.getByLabel("Name of the meal").fill("Burgers and chips");
+  await page.getByRole("button", { name: "Add meal" }).click();
+
+  const box = page.getByLabel("Add an ingredient");
+  await box.fill("toma");
+  const suggestion = page.getByRole("button", { name: "+ Tomatoes" });
+  await expect(suggestion).toBeVisible();
+  const boxRect = (await box.boundingBox())!;
+  expect((await suggestion.boundingBox())!.y).toBeGreaterThanOrEqual(boxRect.y + boxRect.height);
+
+  // Typing the singular still uses the household's "Tomatoes".
+  await box.fill("Tomato");
+  await box.press("Enter");
+  await expect(page.getByTestId("ingredient-row").filter({ hasText: "Tomatoes" })).toBeVisible();
+  for (const thing of ["Buns", "Mince", "Cheese slices", "Lettuce", "Beetroot", "Chips", "Pickles", "Mustard", "Onion"]) {
+    await box.fill(thing);
+    await box.press("Enter");
+  }
+  await expect(page.getByTestId("ingredient-row")).toHaveCount(10);
+
+  // Scrolled to the bottom of a long panel, the close button is still there.
+  await page.getByRole("button", { name: "Delete meal" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Close" })).toBeInViewport();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+
+  await synced(page);
+  const { data } = await admin.from("meal_ingredients").select("product_id").eq("household_id", house.id).eq("name", "Tomatoes");
+  expect(data?.map((r) => r.product_id)).toContain(tomatoes);
+});

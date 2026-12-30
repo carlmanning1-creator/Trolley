@@ -2,6 +2,7 @@
 // (works with no signal) and queues the change for the server.
 
 import { db } from "@/lib/db";
+import { sameThingKey } from "@/lib/duplicates";
 import { planId, sourceNote, today, type ReviewRow } from "@/lib/mealPlan";
 import {
   addItem,
@@ -70,7 +71,11 @@ function tidy(name: string): string {
 export async function addIngredient(actor: Actor, meal: MealRow, text: string): Promise<MealIngredientRow | null> {
   const parsed = parseItem(text);
   if (!parsed.name) return null;
-  const product = (await findProductByName(parsed.name)) ?? (await createProduct(actor, { name: parsed.name }));
+  // "Tomato" uses the household's "Tomatoes" if there is one, so meals don't split one thing in two.
+  const product =
+    (await findProductByName(parsed.name)) ??
+    (await findSameProduct(parsed.name)) ??
+    (await createProduct(actor, { name: parsed.name }));
   const current = await db().meal_ingredients.where("meal_id").equals(meal.id).filter((i) => !i.deleted_at).toArray();
   const same = current.find((i) => i.product_id === product.id);
   if (same) return same;
@@ -91,6 +96,13 @@ export async function addIngredient(actor: Actor, meal: MealRow, text: string): 
   };
   await saveLocal("meal_ingredients", ingredient);
   return ingredient;
+}
+
+async function findSameProduct(name: string) {
+  const key = sameThingKey(name);
+  if (!key) return undefined;
+  const matches = await db().products.filter((p) => !p.deleted_at && sameThingKey(p.name) === key).toArray();
+  return matches.sort((a, b) => Number(Boolean(b.image_path)) - Number(Boolean(a.image_path)) || a.created_at.localeCompare(b.created_at))[0];
 }
 
 export async function setPantry(ingredient: MealIngredientRow, isPantry: boolean) {
