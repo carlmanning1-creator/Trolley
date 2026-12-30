@@ -81,3 +81,22 @@ test("the note narrows the picture search", async ({ page }) => {
     .poll(async () => (await admin.from("products").select("image_source").eq("household_id", house.id).eq("name", "Hose").single()).data?.image_source, { timeout: 20_000 })
     .not.toBe("none");
 });
+
+test("diced and canned tomatoes are flagged as one and merge into three tins; fresh ones stay apart", async ({ page }) => {
+  await signInThroughUi(page, person);
+  await add(page, "2x 400g diced tomatoes");
+  await add(page, "400g canned tomatoes");
+  await add(page, "Fresh tomatoes");
+  const diced = item(page, "400g diced tomatoes");
+  await expect(diced.getByRole("button", { name: /might be a duplicate/ })).toBeVisible();
+  // "400g canned tomatoes" is read as Canned tomatoes, 400g.
+  await expect(item(page, "Canned tomatoes").getByRole("button", { name: /might be a duplicate/ })).toBeVisible();
+  await expect(item(page, "Fresh tomatoes").getByRole("button", { name: /might be a duplicate/ })).toHaveCount(0);
+
+  await diced.getByRole("button", { name: /might be a duplicate/ }).click();
+  await page.getByRole("radio", { name: /^400g diced tomatoes/ }).check();
+  await page.getByRole("button", { name: "Merge into one" }).click();
+  await expect(item(page, "Canned tomatoes")).toHaveCount(0);
+  await expect(diced).toContainText("×3");
+  await synced(page);
+});

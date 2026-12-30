@@ -30,6 +30,9 @@ const DESCRIBERS = new Set([
   "yellow", "ripe", "loose", "prepacked", "pre", "packed", "block", "shredded", "grated", "diced",
 ]);
 
+// Words that say how a tinned thing is cut or packed, which don't make it a different thing to buy.
+const TIN_WORDS = new Set(["canned", "tinned", "diced", "chopped", "crushed", "peeled"]);
+
 export function nameWords(name: string): string[] {
   return name
     .toLowerCase()
@@ -93,6 +96,14 @@ export function looksLikeSameThing(a: string, b: string): boolean {
     long.filter((w) => !short.includes(w)).every((w) => DESCRIBERS.has(w))
   ) {
     return true;
+  }
+
+  // Two ways of naming the same tin: "Diced tomatoes" / "Canned tomatoes" / "Tinned chopped
+  // tomatoes". Same last word, and every word that differs is a tin word. "Fresh tomatoes"
+  // stays separate from "Canned tomatoes", and "Red onion" from "Brown onion".
+  if (wa.at(-1) === wb.at(-1)) {
+    const differ = [...wa.filter((w) => !wb.includes(w)), ...wb.filter((w) => !wa.includes(w))];
+    if (differ.length > 0 && differ.every((w) => TIN_WORDS.has(w))) return true;
   }
 
   return false;

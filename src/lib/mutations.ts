@@ -434,7 +434,34 @@ export async function updateProfile(
 // Duplicates
 // ---------------------------------------------------------------------------
 
+// The pack size in a name ("400g diced tomatoes" is a 400g tin), in grams or millilitres.
+function packInName(name: string): { amount: number; base: "g" | "mL" } | null {
+  const m = name.match(/(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const u = m[2].toLowerCase();
+  return u === "kg" ? { amount: n * 1000, base: "g" } : u === "g" ? { amount: n, base: "g" } : u === "l" ? { amount: n * 1000, base: "mL" } : { amount: n, base: "mL" };
+}
+
+// Each item as a count of one pack size, when that can be told: "2 × 400g diced tomatoes" is
+// two 400g packs, and "Canned tomatoes, 400g" is one.
+function asPacks(item: ListItemRow): { count: number; pack: string } | null {
+  const inName = packInName(item.name);
+  if (inName && (item.unit === null || item.unit === "")) return { count: item.quantity ?? 1, pack: `${inName.amount}${inName.base}` };
+  const scale: Record<string, [string, number]> = { kg: ["g", 1000], g: ["g", 1], L: ["mL", 1000], mL: ["mL", 1] };
+  if (!inName && item.unit && scale[item.unit] && item.quantity !== null) {
+    const [base, mult] = scale[item.unit];
+    return { count: 1, pack: `${item.quantity * mult}${base}` };
+  }
+  return null;
+}
+
 function combineQuantities(items: ListItemRow[]): { quantity: number | null; unit: string | null; leftover: string[] } {
+  // The same size of pack named two ways adds up as packs, kept on an item whose name says the size.
+  const packs = items.map(asPacks);
+  if (packs.every(Boolean) && new Set(packs.map((p) => p!.pack)).size === 1 && packInName(items[0].name)) {
+    return { quantity: packs.reduce((sum, p) => sum + p!.count, 0), unit: null, leftover: [] };
+  }
   const units = new Set(items.map((i) => i.unit ?? ""));
   const anyQty = items.some((i) => i.quantity !== null);
   if (units.size === 1) {

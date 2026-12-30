@@ -64,3 +64,23 @@ describe("sameThingKey", () => {
     expect(sameThingKey("Milk")).not.toBe(sameThingKey("Full cream milk"));
   });
 });
+
+describe("tinned things named different ways", () => {
+  it("treats diced, canned and chopped tomatoes as one", () => {
+    expect(looksLikeSameThing("Diced tomatoes", "Canned tomatoes")).toBe(true);
+    expect(looksLikeSameThing("400g diced tomatoes", "400g canned tomatoes")).toBe(true);
+    expect(looksLikeSameThing("Tinned chopped tomatoes", "Diced tomato")).toBe(true);
+    expect(looksLikeSameThing("Italian diced tomatoes", "Italian canned tomatoes")).toBe(true);
+  });
+
+  it("keeps fresh and tinned, and different kinds, apart", () => {
+    expect(looksLikeSameThing("Fresh tomatoes", "Canned tomatoes")).toBe(false);
+    expect(looksLikeSameThing("Red onion", "Brown onion")).toBe(false);
+    expect(looksLikeSameThing("Canned tomatoes", "Canned beans")).toBe(false);
+  });
+
+  it("flags them on the list, and merging adds the tins up", () => {
+    const rows = [item("a", "400g diced tomatoes", { quantity: 2 }), item("b", "400g canned tomatoes", { quantity: 1 })];
+    expect(findDuplicates(rows).get("a")).toEqual(["a", "b"]);
+  });
+});
