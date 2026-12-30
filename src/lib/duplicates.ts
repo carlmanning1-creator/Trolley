@@ -30,6 +30,16 @@ const DESCRIBERS = new Set([
   "yellow", "ripe", "loose", "prepacked", "pre", "packed", "block", "shredded", "grated", "diced",
 ]);
 
+// Two words that together name their own thing, so the first isn't just describing the second:
+// "Cream cheese" isn't a kind of "Cheese" on a shopping list, and "Red onion" isn't "Onion".
+const OWN_THING = new Set([
+  "cream cheese", "red onion", "brown rice", "brown sugar", "red wine", "white wine", "green tea",
+]);
+
+function namesOwnThing(words: string[]): boolean {
+  return words.some((w, i) => i > 0 && OWN_THING.has(`${words[i - 1]} ${w}`.replace(/s$/, "")));
+}
+
 // Words that say how a tinned thing is cut or packed, which don't make it a different thing to buy.
 const TIN_WORDS = new Set(["canned", "tinned", "diced", "chopped", "crushed", "peeled"]);
 
@@ -93,15 +103,19 @@ export function looksLikeSameThing(a: string, b: string): boolean {
     short.length < long.length &&
     short.at(-1) === long.at(-1) &&
     short.every((w) => long.includes(w)) &&
-    long.filter((w) => !short.includes(w)).every((w) => DESCRIBERS.has(w))
+    long.filter((w) => !short.includes(w)).every((w) => DESCRIBERS.has(w)) &&
+    !(namesOwnThing(long) && !namesOwnThing(short)) &&
+    // "Diced tomatoes" is a tin; plain "Tomatoes" are fresh.
+    !(long.some((w) => TIN_WORDS.has(w)) && !short.some((w) => TIN_WORDS.has(w)))
   ) {
     return true;
   }
 
   // Two ways of naming the same tin: "Diced tomatoes" / "Canned tomatoes" / "Tinned chopped
-  // tomatoes". Same last word, and every word that differs is a tin word. "Fresh tomatoes"
-  // stays separate from "Canned tomatoes", and "Red onion" from "Brown onion".
-  if (wa.at(-1) === wb.at(-1)) {
+  // tomatoes". Both say they're tinned, same last word, and every word that differs is a tin
+  // word. Plain "Tomatoes" and "Fresh tomatoes" stay separate from "Canned tomatoes".
+  const tinned = (w: string[]) => w.some((x) => TIN_WORDS.has(x));
+  if (wa.at(-1) === wb.at(-1) && tinned(wa) && tinned(wb)) {
     const differ = [...wa.filter((w) => !wb.includes(w)), ...wb.filter((w) => !wa.includes(w))];
     if (differ.length > 0 && differ.every((w) => TIN_WORDS.has(w))) return true;
   }

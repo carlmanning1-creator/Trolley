@@ -15,6 +15,9 @@ describe("looksLikeSameThing", () => {
     ["Dishwasher tablets", "Dishwasher tablet"],
     ["Eggs", "Free range eggs"],
     ["Milk 2L", "Milk"],
+    ["Sour cream", "Small sour cream"],
+    ["Cream cheese", "Light cream cheese"],
+    ["Red onion", "Red onions"],
   ])("%s ~ %s", (a, b) => expect(looksLikeSameThing(a, b)).toBe(true));
 
   it.each([
@@ -26,6 +29,13 @@ describe("looksLikeSameThing", () => {
     ["Rice", "Mice"],
     ["Eggs", "Eggplant"],
     ["Milk", "Oat milk"],
+    // Carl's call (31 Dec 2026): these name different things.
+    ["Cheese", "Cream cheese"],
+    ["Onion", "Red onion"],
+    ["Onions", "Red onions"],
+    ["Tomatoes", "Tinned tomatoes"],
+    ["Tomatoes", "Diced tomatoes"],
+    ["Rice", "Brown rice"],
   ])("%s is not %s", (a, b) => expect(looksLikeSameThing(a, b)).toBe(false));
 });
 
