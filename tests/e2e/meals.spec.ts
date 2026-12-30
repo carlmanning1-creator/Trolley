@@ -341,3 +341,48 @@ test("ingredient suggestions sit under the box, Tomato joins Tomatoes, and a lon
   const { data } = await admin.from("meal_ingredients").select("product_id").eq("household_id", house.id).eq("name", "Tomatoes");
   expect(data?.map((r) => r.product_id)).toContain(tomatoes);
 });
+
+test("amounts on ingredients add up on the list, and top up what's already there", async ({ page }) => {
+  const bol = crypto.randomUUID();
+  await admin.from("meals").insert({ id: bol, household_id: house.id, name: "Bolognese" }).throwOnError();
+  const days = [sydneyDay(3), sydneyDay(5), sydneyDay(7), sydneyDay(9)];
+  await admin
+    .from("meal_plan_days")
+    .upsert(days.map((day) => ({ id: planId(day), household_id: house.id, day, kind: "meal", meal_id: bol, added_item_ids: [], ingredients_added_at: null })))
+    .throwOnError();
+
+  await signInThroughUi(page, carl);
+  await openMeals(page);
+  await page.getByRole("button", { name: "Our meals" }).click();
+  await page.getByTestId("meal-row").filter({ hasText: "Bolognese" }).getByRole("button").first().click();
+  await page.getByLabel("Add an ingredient").fill("Beef mince");
+  await page.getByLabel("Add an ingredient").press("Enter");
+  const amount = page.getByLabel("Amount of Beef mince");
+  await amount.fill("500 g");
+  await amount.press("Enter");
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.keyboard.press("Escape");
+
+  // Some mince is already on the list (1kg); four Bolognese nights need 2kg more.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Lists" }).click();
+  await page.getByLabel("Add an item").fill("1kg beef mince");
+  await page.getByLabel("Add an item").press("Enter");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Meals" }).click();
+
+  await page.getByRole("button", { name: "Add ingredients to Groceries" }).click();
+  await page.getByRole("button", { name: "Next 14 days" }).click();
+  await page.getByRole("button", { name: /Next: check/ }).click();
+  const row = page.getByRole("checkbox", { name: /Beef mince/ });
+  await expect(row).toBeChecked();
+  await expect(page.getByText(/on the list: 1kg, will be 3kg/)).toBeVisible();
+  await page.getByRole("button", { name: /^Add \d+ items? to Groceries$/ }).click();
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Lists" }).click();
+  const mince = page.locator('[data-testid="list-item"][data-name="Beef mince"]');
+  await expect(mince).toHaveCount(1);
+  await expect(mince).toContainText("3kg");
+  await synced(page);
+  await expect
+    .poll(async () => (await admin.from("list_items").select("quantity, unit").eq("household_id", house.id).eq("name", "Beef mince").is("deleted_at", null)).data)
+    .toEqual([{ quantity: 3, unit: "kg" }]);
+});

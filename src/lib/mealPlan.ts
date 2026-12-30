@@ -3,6 +3,7 @@
 // behind, and spotting a meal that's already in the library under another spelling.
 
 import { looksLikeSameThing, sameThingKey } from "@/lib/duplicates";
+import { addAmounts } from "@/lib/parse";
 import type { ListItemRow, MealIngredientRow, MealPlanDayRow, MealRow, PlanKind } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
@@ -150,8 +151,10 @@ export type ReviewRow = {
   quantity: number | null;
   unit: string | null;
   sources: ReviewSource[];
-  // add: ticked to go on the list; on: already on the list; pantry: usually in the cupboard (unticked)
-  state: "add" | "on" | "pantry";
+  // add: ticked to go on the list; on: already on the list; pantry: usually in the cupboard
+  // (unticked); topup: on the list already, and its amount goes up by this much (ticked)
+  state: "add" | "on" | "pantry" | "topup";
+  topUp?: { itemId: string; was: { quantity: number | null; unit: string | null }; becomes: { quantity: number; unit: string | null } };
 };
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
@@ -201,24 +204,30 @@ export function buildReview(
   }
 
   const onList = (r: ReviewRow & { parts: MealIngredientRow[] }) =>
-    openItems.some(
+    openItems.find(
       (i) =>
         !i.checked &&
         !i.deleted_at &&
         (r.parts.some((p) => p.product_id && i.product_id === p.product_id) || sameThingKey(i.name) === sameThingKey(r.name)),
     );
 
-  return [...rows.values()].map((row) => {
+  return [...rows.values()].map((row): ReviewRow => {
     const { pantryCount, parts, ...r } = row;
-    // Amounts add up when every meal gave one in the same unit; otherwise none is set.
-    const sameUnit = parts.every((p) => p.quantity !== null && (p.unit ?? "") === (parts[0].unit ?? ""));
-    const quantity = sameUnit ? parts.reduce((sum, p) => sum + (p.quantity ?? 0), 0) : null;
-    return {
-      ...r,
-      quantity,
-      unit: sameUnit ? parts[0].unit : null,
-      state: onList(row) ? "on" : pantryCount === parts.length ? "pantry" : "add",
-    };
+    // Amounts add up when every meal gave one in units that go together (500g × 4 = 2kg);
+    // otherwise none is set.
+    const total = addAmounts(parts);
+    const base = { ...r, quantity: total?.quantity ?? null, unit: total?.unit ?? null };
+    const existing = onList(row);
+    if (existing) {
+      // Already on the list: with an amount, it's topped up (500g there + 1kg for meals = 1.5kg).
+      // An item with no amount just takes the meals' total.
+      const becomes = total && (existing.quantity === null && !existing.unit ? total : addAmounts([existing, total]));
+      if (becomes) {
+        return { ...base, state: "topup", topUp: { itemId: existing.id, was: { quantity: existing.quantity, unit: existing.unit }, becomes } };
+      }
+      return { ...base, state: "on" };
+    }
+    return { ...base, state: pantryCount === parts.length ? "pantry" : "add" };
   });
 }
 

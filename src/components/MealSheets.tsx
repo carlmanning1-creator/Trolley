@@ -26,11 +26,12 @@ import {
   createMeal,
   deleteMeal,
   removeIngredient,
+  setIngredientAmount,
   setPantry,
   updateMeal,
 } from "@/lib/meals";
 import type { Actor, AddResult } from "@/lib/mutations";
-import { formatQuantity } from "@/lib/parse";
+import { formatQuantity, parseAmount } from "@/lib/parse";
 import type { AisleRow, ListItemRow, MealIngredientRow, MealPlanDayRow, MealRow, PlanKind, ProductRow } from "@/lib/types";
 
 const input = "min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base";
@@ -348,7 +349,9 @@ function Review({
   const dayRows = useMemo(() => days.map((d) => plans.get(d)).filter((d): d is MealPlanDayRow => Boolean(d)), [days, plans]);
   // Worked out once when the sheet opens, so rows don't jump about as items get added.
   const [rows] = useState<ReviewRow[]>(() => buildReview(dayRows, meals, ingredients, openItems));
-  const [ticked, setTicked] = useState<Set<string>>(() => new Set(rows.filter((r) => r.state === "add").map((r) => r.key)));
+  const [ticked, setTicked] = useState<Set<string>>(
+    () => new Set(rows.filter((r) => r.state === "add" || r.state === "topup").map((r) => r.key)),
+  );
   const [busy, setBusy] = useState(false);
 
   const aisleIndex = new Map(aisles.map((a, i) => [a.id, i]));
@@ -388,7 +391,14 @@ function Review({
             {g.rows.map((r) => {
               const qty = formatQuantity(r.quantity, r.unit);
               const why = r.sources.map((s) => `${s.mealName} (${shortDay(s.day)})`).join(", ");
-              const extra = r.state === "on" ? " · already on the list" : r.state === "pantry" ? " · usually in the pantry" : "";
+              const extra =
+                r.state === "on"
+                  ? " · already on the list"
+                  : r.state === "pantry"
+                    ? " · usually in the pantry"
+                    : r.state === "topup" && r.topUp
+                      ? ` · on the list${formatQuantity(r.topUp.was.quantity, r.topUp.was.unit) ? `: ${formatQuantity(r.topUp.was.quantity, r.topUp.was.unit)}` : ""}, will be ${formatQuantity(r.topUp.becomes.quantity, r.topUp.becomes.unit)}`
+                      : "";
               return (
                 <li key={r.key}>
                   <label className={`flex min-h-12 items-center gap-3 py-1 ${r.state === "on" ? "text-muted" : ""}`}>
@@ -862,35 +872,30 @@ function MealEditor({
           <span className="text-sm text-muted">Optional</span>
         </div>
         <ul className="flex flex-col gap-1.5">
-          {ingredients.map((i) => {
-            const qty = formatQuantity(i.quantity, i.unit);
-            return (
-              <li key={i.id} className="flex items-center gap-2 rounded-xl bg-surface-2/70 pl-3" data-testid="ingredient-row">
-                <span className="min-w-0 flex-1 font-semibold">
-                  {i.name}
-                  {qty && <span className="ml-2 font-normal text-muted">{qty}</span>}
-                </span>
-                <button
-                  type="button"
-                  aria-pressed={i.is_pantry}
-                  onClick={() => void setPantry(i, !i.is_pantry)}
-                  className={`min-h-11 rounded-full border px-3 text-sm font-semibold ${
-                    i.is_pantry ? "border-foreground bg-foreground text-background" : "border-border text-muted"
-                  }`}
-                >
-                  Pantry
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Remove ${i.name}`}
-                  onClick={() => void removeIngredient(i)}
-                  className="flex min-h-11 min-w-11 items-center justify-center text-xl text-muted"
-                >
-                  ×
-                </button>
-              </li>
-            );
-          })}
+          {ingredients.map((i) => (
+            <li key={i.id} className="flex items-center gap-2 rounded-xl bg-surface-2/70 pl-3" data-testid="ingredient-row">
+              <span className="min-w-0 flex-1 font-semibold">{i.name}</span>
+              <AmountBox ingredient={i} />
+              <button
+                type="button"
+                aria-pressed={i.is_pantry}
+                onClick={() => void setPantry(i, !i.is_pantry)}
+                className={`min-h-11 rounded-full border px-3 text-sm font-semibold ${
+                  i.is_pantry ? "border-foreground bg-foreground text-background" : "border-border text-muted"
+                }`}
+              >
+                Pantry
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove ${i.name}`}
+                onClick={() => void removeIngredient(i)}
+                className="flex min-h-11 min-w-11 items-center justify-center text-xl text-muted"
+              >
+                ×
+              </button>
+            </li>
+          ))}
         </ul>
         <form onSubmit={addOne} className="flex gap-2">
           <label htmlFor="add-ingredient" className="sr-only">
@@ -928,7 +933,7 @@ function MealEditor({
           </ul>
         )}
         <p className="text-sm text-muted">
-          Pantry items start unticked when you add ingredients to the list. Ingredients come from your products, so pictures and aisles carry over.
+          Amounts are optional: across several meals they add up on the list (4 × 500g mince is 2kg). Pantry items start unticked when you add ingredients to the list. Ingredients come from your products, so pictures and aisles carry over.
         </p>
       </section>
 
@@ -950,5 +955,48 @@ function MealEditor({
         </button>
       </div>
     </div>
+  );
+}
+
+// The optional amount for one ingredient ("500g", "2", "1.5 kg"), saved when you leave the box.
+function AmountBox({ ingredient }: { ingredient: MealIngredientRow }) {
+  const shown = formatQuantity(ingredient.quantity, ingredient.unit).replace(/^×/, "");
+  const [text, setText] = useState(shown);
+  const [bad, setBad] = useState(false);
+  const [was, setWas] = useState(shown);
+  if (was !== shown) {
+    // Changed elsewhere (another phone): show the new amount.
+    setWas(shown);
+    setText(shown);
+  }
+  function save() {
+    const amount = parseAmount(text);
+    if (!amount) {
+      setBad(true);
+      return;
+    }
+    setBad(false);
+    if (amount.quantity !== ingredient.quantity || amount.unit !== ingredient.unit) {
+      void setIngredientAmount(ingredient, amount.quantity, amount.unit);
+    }
+  }
+  return (
+    <input
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        setBad(false);
+      }}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+      placeholder="Amount"
+      aria-label={`Amount of ${ingredient.name}`}
+      aria-invalid={bad}
+      title={bad ? "Try something like 500g, 2 or 1.5 kg" : undefined}
+      autoComplete="off"
+      className={`min-h-11 w-24 shrink-0 rounded-lg border bg-background px-2 text-base ${bad ? "border-danger" : "border-border"}`}
+    />
   );
 }

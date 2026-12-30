@@ -105,6 +105,11 @@ async function findSameProduct(name: string) {
   return matches.sort((a, b) => Number(Boolean(b.image_path)) - Number(Boolean(a.image_path)) || a.created_at.localeCompare(b.created_at))[0];
 }
 
+// The optional amount a meal needs ("500g"); null clears it.
+export async function setIngredientAmount(ingredient: MealIngredientRow, quantity: number | null, unit: string | null) {
+  await patchLocal<MealIngredientRow>("meal_ingredients", ingredient.id, { quantity, unit, updated_at: nowIso() });
+}
+
 export async function setPantry(ingredient: MealIngredientRow, isPantry: boolean) {
   await patchLocal<MealIngredientRow>("meal_ingredients", ingredient.id, { is_pantry: isPantry, updated_at: nowIso() });
 }
@@ -223,6 +228,14 @@ export async function addIngredientsToList(
   const addedFor = new Map<string, string[]>(days.map((d) => [d, []]));
   const products = db().products;
   for (const row of rows) {
+    if (row.state === "topup" && row.topUp) {
+      // Already on the list: its amount goes up instead of a second item appearing.
+      const { itemId, becomes } = row.topUp;
+      const item = await patchLocal<ListItemRow>("list_items", itemId, (cur) =>
+        cur.checked || cur.deleted_at ? null : { quantity: becomes.quantity, unit: becomes.unit, updated_at: nowIso() },
+      );
+      if (item && !item.checked && !item.deleted_at) continue;
+    }
     const product = (row.productId && (await products.get(row.productId))) || undefined;
     const r = await addItem(actor, listId, product ? { product, quantity: row.quantity, unit: row.unit } : { text: row.name });
     if (!r) continue;

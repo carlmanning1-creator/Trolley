@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatQuantity, parseItem } from "@/lib/parse";
+import { addAmounts, formatQuantity, parseAmount, parseItem } from "@/lib/parse";
 
 describe("parseItem", () => {
   it.each([
@@ -32,5 +32,24 @@ describe("formatQuantity", () => {
     expect(formatQuantity(1, "bunch")).toBe("1 bunch");
     expect(formatQuantity(2, "bunch")).toBe("2 bunches");
     expect(formatQuantity(2, "loaf")).toBe("2 loaves");
+  });
+});
+
+describe("ingredient amounts", () => {
+  it("reads an amount on its own", () => {
+    expect(parseAmount("500g")).toEqual({ quantity: 500, unit: "g" });
+    expect(parseAmount("1.5 kg")).toEqual({ quantity: 1.5, unit: "kg" });
+    expect(parseAmount("3")).toEqual({ quantity: 3, unit: null });
+    expect(parseAmount("2 cans")).toEqual({ quantity: 2, unit: "can" });
+    expect(parseAmount("")).toEqual({ quantity: null, unit: null });
+    expect(parseAmount("lots")).toBeNull();
+  });
+
+  it("adds amounts that go together, in kilos once past a thousand grams", () => {
+    expect(addAmounts([{ quantity: 500, unit: "g" }, { quantity: 0.75, unit: "kg" }])).toEqual({ quantity: 1.25, unit: "kg" });
+    expect(addAmounts([{ quantity: 250, unit: "mL" }, { quantity: 250, unit: "mL" }])).toEqual({ quantity: 500, unit: "mL" });
+    expect(addAmounts([{ quantity: 2, unit: null }, { quantity: 3, unit: null }])).toEqual({ quantity: 5, unit: null });
+    expect(addAmounts([{ quantity: 2, unit: "can" }, { quantity: 500, unit: "g" }])).toBeNull();
+    expect(addAmounts([{ quantity: 2, unit: null }, { quantity: null, unit: null }])).toBeNull();
   });
 });

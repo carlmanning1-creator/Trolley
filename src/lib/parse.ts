@@ -70,3 +70,35 @@ export function formatQuantity(quantity: number | null, unit: string | null): st
   const word = plural ? (unit.endsWith("x") || unit.endsWith("ch") ? `${unit}es` : unit === "loaf" ? "loaves" : `${unit}s`) : unit;
   return `${q} ${word}`.trim();
 }
+
+// An amount on its own, as typed for an ingredient: "500g", "1.5 kg", "2", "3 cans".
+// Empty text clears it; anything else that isn't an amount gives null.
+export function parseAmount(input: string): { quantity: number | null; unit: string | null } | null {
+  const text = input.trim();
+  if (!text) return { quantity: null, unit: null };
+  const m = text.match(/^(\d+(?:[.,]\d+)?)\s*([a-zA-Z]+)?$/);
+  if (!m) return null;
+  const quantity = toNumber(m[1]);
+  if (quantity === null) return null;
+  const word = m[2]?.toLowerCase();
+  if (!word) return { quantity, unit: null };
+  if (!(word in UNITS)) return null;
+  return { quantity, unit: UNITS[word] || null };
+}
+
+// Amounts in kilos and grams (or litres and millilitres) add up together.
+const SCALE: Record<string, [string, number]> = { kg: ["g", 1000], g: ["g", 1], L: ["mL", 1000], mL: ["mL", 1] };
+
+export function addAmounts(
+  parts: { quantity: number | null; unit: string | null }[],
+): { quantity: number; unit: string | null } | null {
+  if (parts.length === 0 || parts.some((p) => p.quantity === null)) return null;
+  const base = (u: string | null) => (u && SCALE[u] ? SCALE[u][0] : (u ?? ""));
+  const first = base(parts[0].unit);
+  if (parts.some((p) => base(p.unit) !== first)) return null;
+  const total = parts.reduce((sum, p) => sum + p.quantity! * (p.unit && SCALE[p.unit] ? SCALE[p.unit][1] : 1), 0);
+  const round = (n: number) => Math.round(n * 100) / 100;
+  if (first === "g") return total >= 1000 ? { quantity: round(total / 1000), unit: "kg" } : { quantity: round(total), unit: "g" };
+  if (first === "mL") return total >= 1000 ? { quantity: round(total / 1000), unit: "L" } : { quantity: round(total), unit: "mL" };
+  return { quantity: round(total), unit: first || null };
+}

@@ -156,6 +156,30 @@ describe("the ingredients check list", () => {
   });
 });
 
+describe("amounts across a fortnight", () => {
+  const meals = new Map([["bol", meal("bol", "Spag bol")], ["tacos", meal("tacos", "Chicken tacos")]]);
+  const fortnight = ["2027-01-01", "2027-01-04", "2027-01-07", "2027-01-10"].map((d, i) =>
+    plan(d, { meal_id: i % 2 ? "tacos" : "bol" }),
+  );
+  const mince = [ing("bol", "Beef mince", { quantity: 500, unit: "g" }), ing("tacos", "Beef mince", { quantity: 0.5, unit: "kg" })];
+
+  it("adds four meals of 500g mince up to 2kg, mixing grams and kilos", () => {
+    const [row] = buildReview(fortnight, meals, mince, []);
+    expect(row).toMatchObject({ name: "Beef mince", quantity: 2, unit: "kg", state: "add" });
+  });
+
+  it("tops up mince already on the list instead of adding it twice", () => {
+    const [row] = buildReview(fortnight, meals, mince, [item("m", "Beef mince", { quantity: 1, unit: "kg" })]);
+    expect(row.state).toBe("topup");
+    expect(row.topUp).toEqual({ itemId: "m", was: { quantity: 1, unit: "kg" }, becomes: { quantity: 3, unit: "kg" } });
+  });
+
+  it("gives an item with no amount the meals' total, and leaves odd units alone", () => {
+    expect(buildReview(fortnight, meals, mince, [item("m", "Beef mince")])[0].topUp?.becomes).toEqual({ quantity: 2, unit: "kg" });
+    expect(buildReview(fortnight, meals, mince, [item("m", "Beef mince", { quantity: 2, unit: "pack" })])[0].state).toBe("on");
+  });
+});
+
 describe("taking a changed meal's ingredients off the list", () => {
   const items = new Map(
     [item("a", "Tomatoes"), item("b", "Lettuce"), item("c", "Cheese", { checked: true }), item("d", "Gone", { deleted_at: t })].map(
