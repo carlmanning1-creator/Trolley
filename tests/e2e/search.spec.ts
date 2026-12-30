@@ -44,7 +44,7 @@ test("search the list you're on, tick from the results, and find things already 
   await expect(item(page, "Milk")).toBeVisible({ timeout: 20_000 });
 
   await page.getByRole("button", { name: "Search Groceries" }).click();
-  const box = page.getByLabel("Search Groceries");
+  const box = page.getByRole("searchbox", { name: "Search Groceries" });
   await expect(box).toBeFocused();
   await expect(page.getByLabel("Add an item")).toHaveCount(0);
   await box.fill("tom");
@@ -69,14 +69,14 @@ test("search the list you're on, tick from the results, and find things already 
 
   // Done puts the whole list back.
   await page.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByLabel("Search Groceries")).toHaveCount(0);
+  await expect(page.getByRole("searchbox", { name: "Search Groceries" })).toHaveCount(0);
   await expect(item(page, "Milk")).toBeVisible();
   await expect(page.getByLabel("Add an item")).toBeVisible();
 
   // Moving to another list closes the search.
   await page.getByRole("button", { name: "Search Groceries" }).click();
-  await page.getByLabel("Search Groceries").fill("tom");
+  await page.getByRole("searchbox", { name: "Search Groceries" }).fill("tom");
   await page.getByRole("button", { name: /Bunnings/ }).click();
   await expect(item(page, "Tomato stakes")).toBeVisible();
-  await expect(page.getByLabel("Search Bunnings")).toHaveCount(0);
+  await expect(page.getByRole("searchbox", { name: "Search Bunnings" })).toHaveCount(0);
 });
