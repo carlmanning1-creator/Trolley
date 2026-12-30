@@ -21,6 +21,7 @@ export function ListView({
   swipe = true,
   tapToTick = false,
   columns = 1,
+  searching = false,
   onEdit,
   onDuplicates,
 }: {
@@ -36,6 +37,7 @@ export function ListView({
   swipe?: boolean; // swipe to tick or delete
   tapToTick?: boolean; // a tap anywhere on an item ticks it
   columns?: 1 | 2 | 3;
+  searching?: boolean; // showing search results: ticked matches open, and a "nothing matches" message
   onEdit: (item: ListItemRow) => void;
   onDuplicates?: (ids: string[]) => void;
 }) {
@@ -85,7 +87,13 @@ export function ListView({
     <div className="flex flex-col gap-6">
       {groups.length === 0 && (
         <p className={`py-10 text-center text-muted ${large ? "text-2xl" : "text-lg"}`}>
-          {ticked.length ? "Everything's in the trolley." : "Nothing on this list yet."}
+          {searching
+            ? ticked.length
+              ? "Only in the trolley:"
+              : "Nothing on this list matches."
+            : ticked.length
+              ? "Everything's in the trolley."
+              : "Nothing on this list yet."}
         </p>
       )}
 
@@ -139,7 +147,7 @@ export function ListView({
               Clear ticked items
             </button>
           </div>
-          {showTicked && <ul className="mt-2 flex flex-col gap-1.5">{ticked.map(row)}</ul>}
+          {(showTicked || searching) && <ul className="mt-2 flex flex-col gap-1.5">{ticked.map(row)}</ul>}
         </section>
       )}
     </div>

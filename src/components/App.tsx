@@ -134,6 +134,10 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
   // Needed soon: flagged items on every list, and whether the list is showing only those.
   const needed = useNeededSoon();
   const [neededOnly, setNeededOnly] = useState(false);
+  // Searching the list you're on (null: not searching). Matches the item's name or note.
+  const [search, setSearch] = useState<string | null>(null);
+  const searching = search !== null;
+  const query = search?.trim().toLowerCase() ?? "";
   // Nothing flagged any more: drop the filter, so the next flag doesn't open straight into it.
   if (neededOnly && needed.length === 0) setNeededOnly(false);
   const showNeeded = neededOnly && needed.length > 0;
@@ -166,6 +170,7 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
 
   const chooseList = useCallback((id: string) => {
     setChosenList(id);
+    setSearch(null);
     try {
       localStorage.setItem(ACTIVE_LIST_KEY, id);
     } catch {
@@ -242,10 +247,13 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
   ];
 
   // The list part of the screen: running-low hint, needed-soon view or the list itself.
+  const shownItems = query
+    ? items.filter((i) => i.name.toLowerCase().includes(query) || (i.note ?? "").toLowerCase().includes(query))
+    : items;
   const renderList = (columns: 2 | 3) => (
     <>
-          {!kiosk && !mySession && <NotificationNudge householdId={actor.householdId} userId={actor.userId} />}
-          {!kiosk && !mySession && !showNeeded && dueCount > 0 && (
+          {!kiosk && !mySession && !searching && <NotificationNudge householdId={actor.householdId} userId={actor.userId} />}
+          {!kiosk && !mySession && !showNeeded && !searching && dueCount > 0 && (
             <button
               type="button"
               onClick={() => setOverlay("running-low")}
@@ -260,7 +268,7 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
               </span>
             </button>
           )}
-          {showNeeded ? (
+          {showNeeded && !searching ? (
             // Everything needed soon, on every list, each in its usual order.
             lists
               .filter((l) => needed.some((n) => n.list_id === l.id))
@@ -290,7 +298,8 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
             <ListView
               actor={actor}
               list={activeList}
-              items={items}
+              items={shownItems}
+              searching={Boolean(query)}
               aisles={storeAisles ?? aisles}
               shopping={Boolean(mySession)}
               swipe={profiles.get(actor.userId)?.swipe_actions ?? true}
@@ -329,6 +338,17 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
                 {activeList.name}
                 <span className="sr-only">, {openCount} items to get</span>
               </h1>
+              <button
+                type="button"
+                aria-label={`Search ${activeList.name}`}
+                aria-pressed={searching}
+                onClick={() => setSearch((s) => (s === null ? "" : null))}
+                className={`flex min-h-14 shrink-0 items-center gap-2 rounded-2xl px-5 text-2xl font-semibold ${
+                  searching ? "bg-brand text-brand-contrast" : "bg-surface-2"
+                }`}
+              >
+                <span aria-hidden>🔍</span> Search
+              </button>
             </div>
           ) : (
             // On a phone the list tabs are the heading: no title row, more room for the list.
@@ -352,10 +372,49 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
                   </button>
                 ))}
               </nav>
+              <button
+                type="button"
+                aria-label={`Search ${activeList.name}`}
+                aria-pressed={searching}
+                onClick={() => setSearch((s) => (s === null ? "" : null))}
+                className={`flex shrink-0 items-center justify-center rounded-full ${kiosk ? "min-h-14 min-w-14 text-2xl" : "min-h-11 min-w-11 text-xl"} ${
+                  searching ? "bg-brand text-brand-contrast" : "bg-surface-2"
+                }`}
+              >
+                <span aria-hidden>🔍</span>
+              </button>
               <StatusPill />
             </div>
           )}
-          {kiosk ? (
+          {searching && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="search-list" className="sr-only">
+                Search {activeList.name}
+              </label>
+              <input
+                id="search-list"
+                type="search"
+                autoFocus
+                autoComplete="off"
+                enterKeyHint="search"
+                placeholder={`Search ${activeList.name}`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setSearch(null);
+                }}
+                className={`min-w-0 flex-1 rounded-2xl border-2 border-brand bg-surface px-4 ${kiosk ? "min-h-16 text-2xl" : "min-h-12 text-lg"}`}
+              />
+              <button
+                type="button"
+                onClick={() => setSearch(null)}
+                className={`shrink-0 rounded-2xl border border-border px-4 font-semibold ${kiosk ? "min-h-16 text-2xl" : "min-h-12"}`}
+              >
+                Done
+              </button>
+            </div>
+          )}
+          {searching ? null : kiosk ? (
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <AddBar actor={actor} listId={activeList.id} onAdded={onAdded} large />
