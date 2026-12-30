@@ -29,6 +29,7 @@ const TABLES = [
   "meals",
   "meal_ingredients",
   "meal_plan_days",
+  "aisle_orders",
 ] as const;
 
 const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -136,6 +137,11 @@ beforeAll(async () => {
   await admin
     .from("meal_plan_days")
     .insert({ id: `${MANNING}:${manningPlanDay}`, household_id: MANNING, day: manningPlanDay, kind: "meal", meal_id: manningMealId })
+    .throwOnError();
+  const firstAisle = (await admin.from("aisles").select("id").eq("household_id", MANNING).limit(1).single()).data!.id;
+  await admin
+    .from("aisle_orders")
+    .insert({ id: `${insiderId}:everyday`, household_id: MANNING, profile_id: insiderId, store: "everyday", aisle_ids: [firstAisle] })
     .throwOnError();
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
@@ -269,6 +275,20 @@ describe("row level security", () => {
       kind: "takeaway",
     });
     expect(error).not.toBeNull();
+  });
+
+  it("only you can change your own aisle order", async () => {
+    const otherManning = (await admin.from("profiles").select("id").eq("household_id", MANNING).neq("id", insiderId).limit(1).single()).data!.id;
+    const forSomeoneElse = await insider.from("aisle_orders").insert({
+      id: `${otherManning}:coles`,
+      household_id: MANNING,
+      profile_id: otherManning,
+      store: "coles",
+      aisle_ids: [],
+    });
+    expect(forSomeoneElse.error).not.toBeNull();
+    const upd = await outsider.from("aisle_orders").update({ aisle_ids: [] }).eq("id", `${insiderId}:everyday`).select();
+    expect(upd.data ?? []).toEqual([]);
   });
 
   it("dinner reminders sent can only be reached through the server", async () => {

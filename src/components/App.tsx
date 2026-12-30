@@ -10,6 +10,7 @@ import { HistorySheet } from "@/components/HistorySheet";
 import { ItemSheet } from "@/components/ItemSheet";
 import { LastBought } from "@/components/LastBought";
 import { ListView } from "@/components/ListView";
+import { AisleOrderSheet } from "@/components/AisleOrderSheet";
 import { ListsSheet } from "@/components/ListsSheet";
 import { MealReminderSetting } from "@/components/MealReminderSetting";
 import { MealsView } from "@/components/MealsView";
@@ -34,10 +35,12 @@ import {
   useProducts,
   useProfiles,
   useNeededSoon,
+  useOwnAisleOrders,
   useRunningLow,
   useStoreAisleOrder,
   useSyncStatus,
 } from "@/lib/hooks";
+import { applyOwnOrder } from "@/lib/aisleOrder";
 import { ensureNotificationsRegistered } from "@/lib/push";
 import { NotificationNudge } from "@/components/NotificationNudge";
 import { processPendingReceipts } from "@/lib/receipts";
@@ -47,7 +50,7 @@ import { findPicture, flushUploads, sweepPictures } from "@/lib/images";
 import { updateProduct, type Actor, type AddResult } from "@/lib/mutations";
 import { dismissNotice, notify, useNotice } from "@/lib/notices";
 import { startSync, stopSync } from "@/lib/sync";
-import type { AisleRow, ListItemRow, ProductRow } from "@/lib/types";
+import type { AisleOrderStore, AisleRow, ListItemRow, ProductRow } from "@/lib/types";
 
 const ACTIVE_LIST_KEY = "trolley-active-list";
 const KIOSK_VIEW_KEY = "trolley-kiosk-view";
@@ -147,6 +150,12 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
   // the order that store is usually walked, once the app has learned it.
   const tripStore = mySession?.store ?? sessions.find((s) => s.store)?.store ?? null;
   const storeAisles = useStoreAisleOrder(tripStore, aisles);
+  // Your own order on top: for the store you're at, or your everyday one.
+  const ownOrders = useOwnAisleOrders(actor.userId);
+  const orderStore: AisleOrderStore = tripStore ?? "everyday";
+  const ownOrder = ownOrders.get(orderStore);
+  const shownAisles = useMemo(() => applyOwnOrder(storeAisles ?? aisles, ownOrder), [storeAisles, aisles, ownOrder]);
+  const [orderFor, setOrderFor] = useState<AisleOrderStore | null>(null);
   // Which trip the add box was opened on, so it starts folded again on the next trip.
   const [addOpenOn, setAddOpenOn] = useState<string | null>(null);
   const addOpen = Boolean(mySession) && addOpenOn === mySession?.id;
@@ -282,7 +291,7 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
                     actor={actor}
                     list={l}
                     items={needed.filter((n) => n.list_id === l.id)}
-                    aisles={aisles}
+                    aisles={shownAisles}
                     products={products}
                     profiles={profiles}
                     large={kiosk}
@@ -300,7 +309,7 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
               list={activeList}
               items={shownItems}
               searching={Boolean(query)}
-              aisles={storeAisles ?? aisles}
+              aisles={shownAisles}
               shopping={Boolean(mySession)}
               swipe={profiles.get(actor.userId)?.swipe_actions ?? true}
               tapToTick={profiles.get(actor.userId)?.tap_to_tick ?? false}
@@ -458,6 +467,15 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
             }}
             onScanReceipt={() => setOverlay("receipts")}
           />
+          {mySession && !kiosk && (
+            <button
+              type="button"
+              onClick={() => setOrderFor(orderStore)}
+              className="flex min-h-11 items-center gap-2 self-start rounded-full border border-border px-4 font-semibold"
+            >
+              <span aria-hidden>↕</span> Reorder aisles
+            </button>
+          )}
           {needed.length > 0 && (
             <button
               type="button"
@@ -609,6 +627,8 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
         onToast={notify}
       />
 
+      <AisleOrderSheet store={orderFor} actor={actor} aisles={aisles} onClose={() => setOrderFor(null)} />
+
       <Settings
         open={overlay === "settings"}
         onClose={closeOverlay}
@@ -616,6 +636,10 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
         profile={profiles.get(actor.userId)}
         onSignOut={() => void signOut()}
         onOpenReceipts={() => setOverlay("receipts")}
+        onAisleOrder={(store) => {
+          setOverlay(null);
+          setOrderFor(store);
+        }}
         notifications={
           <>
             <NotificationSettings householdId={actor.householdId} userId={actor.userId} />

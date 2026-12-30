@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from "dexie";
 import type {
+  AisleOrderRow,
   AisleRow,
   ItemEventRow,
   ListItemRow,
@@ -47,6 +48,7 @@ export class TrolleyDB extends Dexie {
   meals!: EntityTable<MealRow, "id">;
   meal_ingredients!: EntityTable<MealIngredientRow, "id">;
   meal_plan_days!: EntityTable<MealPlanDayRow, "id">;
+  aisle_orders!: EntityTable<AisleOrderRow, "id">;
   outbox!: EntityTable<OutboxEntry, "seq">;
   meta!: EntityTable<MetaEntry, "key">;
   images!: EntityTable<ImageEntry, "path">;
@@ -71,6 +73,7 @@ export class TrolleyDB extends Dexie {
     this.version(4).stores({ purchases: "id, product_id, list_item_id" });
     this.version(5).stores({ item_events: "id, at, list_item_id" });
     this.version(6).stores({ meals: "id", meal_ingredients: "id, meal_id, product_id", meal_plan_days: "id, day" });
+    this.version(7).stores({ aisle_orders: "id, profile_id" });
   }
 }
 

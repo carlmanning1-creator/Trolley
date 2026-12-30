@@ -9,6 +9,7 @@ import { learnedAisleOrder } from "@/lib/storeOrder";
 import { isActive } from "@/lib/trips";
 import { toDay } from "@/lib/mealPlan";
 import type {
+  AisleOrderStore,
   AisleRow,
   ListItemRow,
   ListRow,
@@ -204,4 +205,10 @@ export function useToday(): string {
     void minute;
     return toDay(new Date());
   }, [minute]);
+}
+
+// This person's own aisle orders, by store ("everyday" when not shopping).
+export function useOwnAisleOrders(profileId: string): Map<AisleOrderStore, string[]> {
+  const rows = useLiveQuery(() => db().aisle_orders.where("profile_id").equals(profileId).toArray(), [profileId]);
+  return useMemo(() => new Map((rows ?? []).map((r) => [r.store, r.aisle_ids])), [rows]);
 }

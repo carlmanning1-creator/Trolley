@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { PeopleManager } from "@/components/PeopleManager";
 import { ReportProblem, ReportsInbox } from "@/components/ProblemReports";
+import { ORDER_STORES, orderStoreName } from "@/components/AisleOrderSheet";
 import { Sheet } from "@/components/Sheet";
 import { PERSON_COLOURS } from "@/lib/people";
 import { useAisles, useLists } from "@/lib/hooks";
@@ -16,7 +17,7 @@ import {
   updateProfile,
   type Actor,
 } from "@/lib/mutations";
-import type { AisleRow, ListRow, ProfileRow } from "@/lib/types";
+import type { AisleOrderStore, AisleRow, ListRow, ProfileRow } from "@/lib/types";
 
 const LIST_ICONS = ["🛒", "🔨", "💊", "🛍️", "🎁", "🏕️", "🐶", "🍷", "🧒", "📝"];
 
@@ -40,6 +41,7 @@ export function Settings({
   profile,
   onSignOut,
   onOpenReceipts,
+  onAisleOrder,
   notifications,
 }: {
   open: boolean;
@@ -48,6 +50,7 @@ export function Settings({
   profile: ProfileRow | undefined;
   onSignOut: () => void;
   onOpenReceipts: () => void;
+  onAisleOrder: (store: AisleOrderStore) => void;
   notifications?: ReactNode;
 }) {
   const lists = useLists() ?? [];
@@ -79,7 +82,26 @@ export function Settings({
           <NewList actor={actor} />
         </Section>
 
-        <Section title="Aisles (in the order you walk the shop)">
+        <Section title="My aisle order">
+          <p className="text-muted">
+            Your own order for walking each shop, just for you. It starts from the store&apos;s learned order (or the
+            household&apos;s below).
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {ORDER_STORES.map((store) => (
+              <button
+                key={store}
+                type="button"
+                onClick={() => onAisleOrder(store)}
+                className="min-h-11 rounded-full border border-border px-4 font-semibold"
+              >
+                {orderStoreName(store)}
+              </button>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Household aisles (in the order you walk the shop)">
           <ul className="flex flex-col gap-2">
             {aisles.map((a, i) => (
               <AisleEditor key={`${a.id}:${a.name}`} aisle={a} first={i === 0} last={i === aisles.length - 1} />

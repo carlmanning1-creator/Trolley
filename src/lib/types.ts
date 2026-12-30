@@ -130,6 +130,16 @@ export type ItemEventRow = Stamps & {
   at: string;
 };
 
+// Someone's own aisle order, for everyday use or for one store. Empty: none of their own.
+export type AisleOrderStore = Store | "everyday";
+export type AisleOrderRow = Stamps & {
+  id: string; // "<profile id>:<store or everyday>"
+  household_id: string;
+  profile_id: string;
+  store: AisleOrderStore;
+  aisle_ids: string[];
+};
+
 // A meal the household cooks, with optional ingredients (meal_ingredients).
 export type MealRow = Stamps & {
   id: string;
@@ -174,6 +184,7 @@ export type MealPlanDayRow = Stamps & {
 export const SYNCED_TABLES = [
   "profiles",
   "aisles",
+  "aisle_orders",
   "lists",
   "products",
   "meals",
@@ -207,7 +218,9 @@ export type RowFor<T extends SyncedTable> = T extends "profiles"
                   ? MealRow
                   : T extends "meal_ingredients"
                     ? MealIngredientRow
-                    : MealPlanDayRow;
+                    : T extends "meal_plan_days"
+                      ? MealPlanDayRow
+                      : AisleOrderRow;
 
 export type AnyRow =
   | ProfileRow
@@ -220,4 +233,5 @@ export type AnyRow =
   | ItemEventRow
   | MealRow
   | MealIngredientRow
-  | MealPlanDayRow;
+  | MealPlanDayRow
+  | AisleOrderRow;

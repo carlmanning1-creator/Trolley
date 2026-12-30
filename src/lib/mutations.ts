@@ -7,6 +7,8 @@ import { parseItem } from "@/lib/parse";
 import { patchLocal, saveLocal } from "@/lib/sync";
 import { isActive } from "@/lib/trips";
 import type {
+  AisleOrderRow,
+  AisleOrderStore,
   AisleRow,
   ItemEventKind,
   ItemEventRow,
@@ -392,6 +394,29 @@ export async function renameAisle(aisle: AisleRow, name: string) {
 export async function moveAisle(id: string, dir: -1 | 1) {
   const aisles = await db().aisles.filter((a) => !a.deleted_at).toArray();
   await move("aisles", aisles, id, dir);
+}
+
+// ---------------------------------------------------------------------------
+// Your own aisle order (for everyday use, or one store). An empty list means none of your own.
+// ---------------------------------------------------------------------------
+
+export async function setOwnAisleOrder(actor: Actor, store: AisleOrderStore, aisleIds: string[]) {
+  const id = `${actor.userId}:${store}`;
+  const t = nowIso();
+  const existing = await db().aisle_orders.get(id);
+  if (existing) {
+    await patchLocal<AisleOrderRow>("aisle_orders", id, { aisle_ids: aisleIds, updated_at: t });
+    return;
+  }
+  await saveLocal<AisleOrderRow>("aisle_orders", {
+    id,
+    household_id: actor.householdId,
+    profile_id: actor.userId,
+    store,
+    aisle_ids: aisleIds,
+    created_at: t,
+    updated_at: t,
+  });
 }
 
 // ---------------------------------------------------------------------------
