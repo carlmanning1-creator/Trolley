@@ -48,8 +48,9 @@ test("set your own order while shopping; it's yours alone and ticks stay shared"
   await page.getByRole("button", { name: "Coles" }).click();
   await page.getByRole("button", { name: "Reorder aisles" }).click();
   await expect(page.getByRole("heading", { name: "My aisle order: Coles" })).toBeVisible();
-  await page.getByRole("button", { name: "Move Pantry up" }).click();
-  await page.getByRole("button", { name: "Move Pantry up" }).click();
+  // The household's aisles here: Fruit & Veg, Bakery, Dairy & Eggs, Pantry, Other. Three moves up puts Pantry first.
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Move Pantry up" }).click();
+  await expect(page.getByTestId("own-aisle-order").locator("li").first()).toContainText("Pantry");
   await page.getByRole("button", { name: "Done" }).click();
   await expect.poll(() => headings(page)).toEqual(["Pantry", "Fruit & Veg", "Dairy & Eggs"]);
 
@@ -79,7 +80,7 @@ test("an everyday order from Settings, and Reset goes back", async ({ page }) =>
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Everyday" }).click();
   await expect(page.getByRole("heading", { name: "My aisle order: Everyday" })).toBeVisible();
-  await page.getByRole("button", { name: "Move Dairy & Eggs up" }).click();
+  for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Move Dairy & Eggs up" }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await expect.poll(() => headings(page)).toEqual(["Dairy & Eggs", "Fruit & Veg", "Pantry"]);
 

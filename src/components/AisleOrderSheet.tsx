@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { applyOwnOrder, moveAisleId } from "@/lib/aisleOrder";
 import { useOwnAisleOrders, useStoreAisleOrder } from "@/lib/hooks";
@@ -34,9 +35,16 @@ function Editor({ store, actor, aisles, onClose }: { store: AisleOrderStore; act
   const learned = useStoreAisleOrder(store === "everyday" ? null : store, aisles);
   const usual = learned ?? aisles;
   const own = useOwnAisleOrders(actor.userId).get(store);
-  const shown = applyOwnOrder(usual, own);
+  // Taps build on each other straight away, without waiting for the last one to save.
+  const [local, setLocal] = useState<string[] | null>(null);
+  const shown = applyOwnOrder(usual, local ?? own);
   const ids = shown.map((a) => a.id);
-  const custom = Boolean(own?.length);
+  const custom = Boolean((local ?? own)?.length);
+  const move = (id: string, dir: -1 | 1) => {
+    const next = moveAisleId(ids, id, dir);
+    setLocal(next);
+    void setOwnAisleOrder(actor, store, next);
+  };
   const usualName = learned ? `the order Trolley learned at ${orderStoreName(store)}` : "the household's order";
 
   return (
@@ -58,7 +66,7 @@ function Editor({ store, actor, aisles, onClose }: { store: AisleOrderStore; act
               type="button"
               aria-label={`Move ${a.name} up`}
               disabled={i === 0}
-              onClick={() => void setOwnAisleOrder(actor, store, moveAisleId(ids, a.id, -1))}
+              onClick={() => move(a.id, -1)}
               className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-lg disabled:opacity-30"
             >
               ↑
@@ -67,7 +75,7 @@ function Editor({ store, actor, aisles, onClose }: { store: AisleOrderStore; act
               type="button"
               aria-label={`Move ${a.name} down`}
               disabled={i === shown.length - 1}
-              onClick={() => void setOwnAisleOrder(actor, store, moveAisleId(ids, a.id, 1))}
+              onClick={() => move(a.id, 1)}
               className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border bg-surface text-lg disabled:opacity-30"
             >
               ↓
@@ -79,7 +87,10 @@ function Editor({ store, actor, aisles, onClose }: { store: AisleOrderStore; act
         <button
           type="button"
           disabled={!custom}
-          onClick={() => void setOwnAisleOrder(actor, store, [])}
+          onClick={() => {
+            setLocal([]);
+            void setOwnAisleOrder(actor, store, []);
+          }}
           className="min-h-12 flex-1 rounded-2xl border border-border px-3 font-semibold disabled:opacity-40"
         >
           {learned ? "Reset to learned order" : "Reset to household order"}
