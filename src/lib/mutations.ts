@@ -4,7 +4,8 @@
 import { db } from "@/lib/db";
 import { aisleForName } from "@/lib/keywords";
 import { parseItem } from "@/lib/parse";
-import { patchLocal, saveLocal } from "@/lib/sync";
+import { patchLocal, pull, saveLocal } from "@/lib/sync";
+import { supabase } from "@/lib/supabase";
 import { isActive } from "@/lib/trips";
 import type {
   AisleOrderRow,
@@ -510,3 +511,30 @@ export async function keepSeparate(items: ListItemRow[]): Promise<void> {
     }));
   }
 }
+
+// ---------------------------------------------------------------------------
+// Tidy up products
+// ---------------------------------------------------------------------------
+
+// "They're different": each product remembers the others, so the group isn't suggested again.
+export async function markProductsDifferent(products: ProductRow[]) {
+  const t = nowIso();
+  for (const p of products) {
+    const others = products.filter((o) => o.id !== p.id).map((o) => o.id);
+    const distinct_from = [...new Set([...(p.distinct_from ?? []), ...others])];
+    await patchLocal<ProductRow>("products", p.id, { distinct_from, updated_at: t });
+  }
+}
+
+// Merging changes every list, meal and history row that used the products, so it runs on the
+// server in one go (merge_products) and needs a signal. The phone then catches up.
+export async function mergeProducts(keepId: string, mergedIds: string[]): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { ok: false, message: "Merging needs a signal. Try again once you're online." };
+  }
+  const { error } = await supabase().rpc("merge_products", { keep: keepId, merged: mergedIds });
+  if (error) return { ok: false, message: "That didn't merge. Check your signal and try again." };
+  await pull();
+  return { ok: true };
+}
+

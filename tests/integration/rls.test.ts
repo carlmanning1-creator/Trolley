@@ -59,6 +59,13 @@ async function signedInClient(email: string) {
 }
 
 beforeAll(async () => {
+  // Anything an earlier run left behind in the real household (a run stopped part way).
+  const stale = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  await admin.from("item_events").delete().eq("household_id", MANNING).like("name", "RLS test %").lt("created_at", stale);
+  await admin.from("meals").delete().eq("household_id", MANNING).eq("name", "RLS test meal").lt("created_at", stale);
+  await admin.from("list_items").delete().eq("household_id", MANNING).eq("name", "RLS test item").lt("created_at", stale);
+  await admin.from("products").delete().eq("household_id", MANNING).eq("name", "RLS test product").lt("created_at", stale);
+
   // A second household with one person in it.
   await admin.from("households").insert({ id: outsiderHousehold, name: "RLS test household" }).throwOnError();
   const o = await admin.auth.admin.createUser({ email: outsiderEmail, password, email_confirm: true });

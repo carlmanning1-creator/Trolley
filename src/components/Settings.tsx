@@ -42,6 +42,7 @@ export function Settings({
   onSignOut,
   onOpenReceipts,
   onAisleOrder,
+  onTidyProducts,
   notifications,
 }: {
   open: boolean;
@@ -51,6 +52,7 @@ export function Settings({
   onSignOut: () => void;
   onOpenReceipts: () => void;
   onAisleOrder: (store: AisleOrderStore) => void;
+  onTidyProducts: () => void;
   notifications?: ReactNode;
 }) {
   const lists = useLists() ?? [];
@@ -107,6 +109,13 @@ export function Settings({
               <AisleEditor key={`${a.id}:${a.name}`} aisle={a} first={i === 0} last={i === aisles.length - 1} />
             ))}
           </ul>
+        </Section>
+
+        <Section title="Products">
+          <p className="text-muted">Merge products that are the same thing named two ways, like Mushroom and Mushrooms.</p>
+          <button type="button" onClick={onTidyProducts} className="min-h-12 rounded-xl border border-border px-4 font-medium">
+            🧹 Tidy up products
+          </button>
         </Section>
 
         <Section title="Receipts">

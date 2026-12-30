@@ -11,6 +11,7 @@ import { ItemSheet } from "@/components/ItemSheet";
 import { LastBought } from "@/components/LastBought";
 import { ListView } from "@/components/ListView";
 import { AisleOrderSheet } from "@/components/AisleOrderSheet";
+import { TidyProductsSheet } from "@/components/TidyProductsSheet";
 import { ListsSheet } from "@/components/ListsSheet";
 import { MealReminderSetting } from "@/components/MealReminderSetting";
 import { MealsView } from "@/components/MealsView";
@@ -89,7 +90,7 @@ export function App({ mode = "phone" }: { mode?: "phone" | "kiosk" }) {
   return <Main key={userId} mode={mode} />;
 }
 
-type Overlay = null | "settings" | "lists" | "staples" | "scan" | "receipts" | "running-low" | "history";
+type Overlay = null | "settings" | "lists" | "staples" | "scan" | "receipts" | "running-low" | "history" | "tidy";
 
 function Main({ mode }: { mode: "phone" | "kiosk" }) {
   const { session, profile: authProfile, signOut } = useAuth();
@@ -627,6 +628,8 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
         onToast={notify}
       />
 
+      <TidyProductsSheet open={overlay === "tidy"} onClose={closeOverlay} />
+
       <AisleOrderSheet store={orderFor} actor={actor} aisles={aisles} onClose={() => setOrderFor(null)} />
 
       <Settings
@@ -636,6 +639,7 @@ function Main({ mode }: { mode: "phone" | "kiosk" }) {
         profile={profiles.get(actor.userId)}
         onSignOut={() => void signOut()}
         onOpenReceipts={() => setOverlay("receipts")}
+        onTidyProducts={() => setOverlay("tidy")}
         onAisleOrder={(store) => {
           setOverlay(null);
           setOrderFor(store);

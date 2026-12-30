@@ -57,6 +57,7 @@ export type ProductRow = Stamps & {
   image_source_url?: string | null; // the page the picture came from (Open Food Facts, Commons, a website)
   rejected_sources?: string[]; // pictures someone marked as wrong, never offered again
   hide_running_low?: boolean; // "Don't suggest this" on Running low
+  distinct_from?: string[]; // products someone said aren't the same thing (Tidy up products)
   deleted_at: string | null;
 };
 
