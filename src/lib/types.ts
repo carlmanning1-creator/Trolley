@@ -147,6 +147,7 @@ export type MealRow = Stamps & {
   household_id: string;
   name: string;
   recipe_url: string | null;
+  recipe_image_path?: string | null; // a recipe photo or screenshot kept with the meal
   is_favourite: boolean;
   deleted_at: string | null;
 };

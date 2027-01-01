@@ -30,6 +30,7 @@ export async function createMeal(actor: Actor, name: string): Promise<MealRow> {
     household_id: actor.householdId,
     name: tidy(name),
     recipe_url: null,
+    recipe_image_path: null,
     is_favourite: false,
     deleted_at: null,
     created_at: t,
@@ -39,7 +40,7 @@ export async function createMeal(actor: Actor, name: string): Promise<MealRow> {
   return meal;
 }
 
-export async function updateMeal(meal: MealRow, patch: Partial<Pick<MealRow, "name" | "recipe_url" | "is_favourite">>) {
+export async function updateMeal(meal: MealRow, patch: Partial<Pick<MealRow, "name" | "recipe_url" | "recipe_image_path" | "is_favourite">>) {
   const clean = { ...patch };
   if (clean.name !== undefined) clean.name = tidy(clean.name);
   await patchLocal<MealRow>("meals", meal.id, { ...clean, updated_at: nowIso() });

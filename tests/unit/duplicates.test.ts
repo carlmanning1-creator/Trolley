@@ -18,6 +18,8 @@ describe("looksLikeSameThing", () => {
     ["Sour cream", "Small sour cream"],
     ["Cream cheese", "Light cream cheese"],
     ["Red onion", "Red onions"],
+    ["Salt & pepper", "Salt and pepper"],
+    ["Chicken & leek pie", "Chicken and leek pie"],
   ])("%s ~ %s", (a, b) => expect(looksLikeSameThing(a, b)).toBe(true));
 
   it.each([

@@ -47,6 +47,7 @@ export function nameWords(name: string): string[] {
   return name
     .toLowerCase()
     .normalize("NFKD")
+    .replace(/&/g, " and ") // "Salt & pepper" is "Salt and pepper"
     .replace(/[^a-z0-9 ]+/g, " ")
     .replace(/\b(\d+(\.\d+)?)(kg|g|ml|l|pk|x)\b/g, " ") // "2l", "500g", "24pk"
     .split(/\s+/)
@@ -76,6 +77,7 @@ export function sameThingKey(name: string): string {
   return name
     .toLowerCase()
     .normalize("NFKD")
+    .replace(/&/g, " and ") // "Salt & pepper" is "Salt and pepper"
     .replace(/[^a-z0-9 ]+/g, " ")
     .split(/\s+/)
     .filter(Boolean)
