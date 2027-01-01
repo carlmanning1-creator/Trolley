@@ -55,6 +55,15 @@ export async function createTestHousehold(): Promise<TestHousehold> {
 }
 
 export async function removeTestHousehold(h: TestHousehold) {
+  // Pictures and receipts saved during the test go too (Carl: nothing made for testing stays).
+  for (const bucket of ["product-images", "receipts"]) {
+    for (;;) {
+      const { data } = await admin.storage.from(bucket).list(h.id, { limit: 100 });
+      if (!data?.length) break;
+      const { error } = await admin.storage.from(bucket).remove(data.map((f) => `${h.id}/${f.name}`));
+      if (error) break;
+    }
+  }
   await admin.from("households").delete().eq("id", h.id);
 }
 
